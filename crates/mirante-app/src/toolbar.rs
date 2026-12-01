@@ -1,7 +1,7 @@
 //! Module: mirante::toolbar
 //! Purpose: The bottom bar: large buttons for everything done to a picture.
 //! Created: 2026-11-16
-//! Architecture: Three groups (browse; rotate, flip, crop, adjust; zoom and
+//! Architecture: Three groups (open, close and browse; rotate, flip, crop, adjust; zoom and
 //! save), all driven by window actions. While cropping, the bar swaps to Cancel
 //! and Apply. Only language and settings stay in the title bar.
 
@@ -30,7 +30,8 @@ impl Toolbar {
         adjust_button.set_image(Some(&triad()));
 
         let browse = group(&[
-            tool("document-open-symbolic", "Open", "win.open", Tint::Blue),
+            tool("folder-open-symbolic", "Open", "win.open", Tint::Blue),
+            tool("window-close-symbolic", "Close", "win.close", Tint::Blue),
             tool("go-previous-symbolic", "Previous", "win.previous", Tint::Blue),
             tool("go-next-symbolic", "Next", "win.next", Tint::Blue),
         ]);

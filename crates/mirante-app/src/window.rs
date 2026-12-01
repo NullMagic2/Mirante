@@ -3,7 +3,7 @@
 //! Created: 2026-11-16
 //! Architecture: Owns the Document and decides when to render; Viewer draws,
 //! AdjustPanel edits colour, document.rs does file work on worker threads.
-//! Header, left to right: Open, Previous/Next … Crop, Adjust, Language, Menu.
+//! The header holds the language and Settings; everything else is in Toolbar.
 
 use crate::{
     adjust_panel::AdjustPanel,
@@ -165,6 +165,7 @@ impl Window {
             application.set_accels_for_action(&format!("win.{name}"), accels);
         };
         add("open", &["<Control>o"], |this| this.choose_file());
+        add("close", &["<Control>w"], |this| this.show_document(None));
         add("export", &["<Control>e", "<Control><Shift>s"], |this| this.choose_export_path());
         add("revert", &[], |this| {
             this.update_edits(|edits| *edits = Edits::default());
@@ -285,6 +286,7 @@ impl Window {
         let loaded = document.is_some();
         let edited = document.as_ref().is_some_and(|d| !d.edits.is_empty());
         for name in [
+            "close",
             "export",
             "previous",
             "next",
@@ -303,7 +305,6 @@ impl Window {
         self.crop_button.set_sensitive(loaded);
         self.adjust_button.set_sensitive(loaded);
         self.stack.set_visible_child_name(if loaded { IMAGE_PAGE } else { EMPTY_PAGE });
-        self.toolbar.root.set_visible(loaded);
     }
 
     fn set_action_enabled(&self, name: &str, enabled: bool) {
@@ -440,20 +441,20 @@ impl Window {
             move |result| {
                 let Some(this) = weak.upgrade() else { return };
                 match result {
-                    Ok(document) => this.set_document(document),
+                    Ok(document) => this.show_document(Some(document)),
                     Err(error) => dialogs::error(&this.window, "Could not open the image", &error),
                 }
             },
         );
     }
 
-    fn set_document(&self, document: Document) {
+    /// Shows another picture, or closes the current one when given None.
+    fn show_document(&self, document: Option<Document>) {
         self.flush_edits();
-        if self.crop_button.is_active() {
-            self.discard_crop.set(true);
-            self.crop_button.set_active(false);
-        }
-        self.document.replace(Some(document));
+        self.cancel_crop();
+        self.adjust_button.set_active(false);
+        self.document.replace(document);
+        self.last_render.replace(None);
         self.sync_adjust_panel();
         self.viewer.set_image_size(None);
         self.viewer.set_zoom(None);
@@ -585,25 +586,15 @@ impl Window {
     }
 }
 
-/// The empty window: a picture icon and one large Open button.
+/// The empty window: a faint picture icon; Open is in the bottom bar.
 fn empty_page() -> gtk::Box {
     const ICON_SIZE: i32 = 96;
-    const SPACING: i32 = 18;
-    let page = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
+    let page = gtk::Box::new(gtk::Orientation::Vertical, 0);
     page.style_context().add_class("mirante-canvas");
     let icon = gtk::Image::from_icon_name(Some("image-x-generic-symbolic"), gtk::IconSize::Dialog);
     icon.set_pixel_size(ICON_SIZE);
     icon.set_opacity(0.5);
-    let open = gtk::Button::with_label("Open…");
-    open.set_action_name(Some("win.open"));
-    open.style_context().add_class("suggested-action");
-    open.style_context().add_class("mirante-open");
-    let centre = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
-    centre.set_halign(gtk::Align::Center);
-    centre.set_valign(gtk::Align::Center);
-    centre.set_vexpand(true);
-    centre.add(&icon);
-    centre.add(&open);
-    page.add(&centre);
+    icon.set_vexpand(true);
+    page.add(&icon);
     page
 }

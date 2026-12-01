@@ -6,8 +6,8 @@
 
 /// English source, then [Português (Brasil), Ελληνικά, Español].
 pub const CATALOG: &[(&str, [&str; 3])] = &[
-    ("Open…", ["Abrir…", "Άνοιγμα…", "Abrir…"]),
     ("Open", ["Abrir", "Άνοιγμα", "Abrir"]),
+    ("Close", ["Fechar", "Κλείσιμο", "Cerrar"]),
     ("Open Image", ["Abrir imagem", "Άνοιγμα εικόνας", "Abrir imagen"]),
     ("Cancel", ["Cancelar", "Ακύρωση", "Cancelar"]),
     ("Export", ["Exportar", "Εξαγωγή", "Exportar"]),

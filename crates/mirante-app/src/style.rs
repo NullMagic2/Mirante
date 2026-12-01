@@ -34,10 +34,6 @@ const CSS: &str = "
     min-height: 40px;
     border-radius: 10px;
 }
-.mirante-open {
-    padding: 10px 24px;
-    border-radius: 10px;
-}
 ";
 
 /// The colour of a group of tools.

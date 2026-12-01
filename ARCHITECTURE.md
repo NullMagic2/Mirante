@@ -230,7 +230,7 @@ Editing is non-destructive for every format; no image file is ever written over.
 - `window.rs` owns the `Document` (path, shared working image, edits, store key).
   The title bar holds only the file name, the language flag and Settings.
 - `toolbar.rs` is the bottom bar of large flat buttons, in three groups:
-  Open/Previous/Next; Rotate/Flip, Crop, Adjust; Zoom out/Fit/Zoom in,
+  Open/Close/Previous/Next; Rotate/Flip, Crop, Adjust; Zoom out/Fit/Zoom in,
   Revert, Export. While cropping it swaps to Cancel and Apply.
 - Ctrl+R rotates right and Ctrl+Shift+R rotates left. Rotating and flipping act
   on the picture as displayed and are paused while cropping.
@@ -238,8 +238,8 @@ Editing is non-destructive for every format; no image file is ever written over.
   tool buttons on top of Yaru. Each tool group has its own colour (`Tint`),
   used for its icons and a faint hover or checked background: blue browse,
   purple rotate/flip, orange crop, teal zoom, red revert, green export. Adjust
-  shows a drawn red/green/blue additive triad. An empty window shows a large
-  Open button.
+  shows a drawn red/green/blue additive triad. The bar stays visible with no
+  image loaded, so Open is always at hand; the empty canvas shows only an icon.
 - Cropping:
   - The selection starts as the whole image (or the current crop), with
     handles on its corners and edges.
