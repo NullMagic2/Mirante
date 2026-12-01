@@ -31,15 +31,21 @@ done
 
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 ARCH=$(dpkg --print-architecture)
-ROOT=target/deb/mirante
-rm -rf "$ROOT"
+# Staged outside the checkout: dpkg-deb needs exact modes, which NTFS or FAT drives cannot keep.
+STAGE=$(mktemp -d)
+trap 'rm -rf "$STAGE"' EXIT
+ROOT="$STAGE/mirante"
 mkdir -p "$ROOT/DEBIAN" "$ROOT/usr/bin" "$ROOT/usr/lib/mirante" \
     "$ROOT/usr/share/applications" "$ROOT/usr/share/icons/hicolor/scalable/apps" \
     "$ROOT/usr/share/polkit-1/actions" "$ROOT/usr/share/doc/mirante"
 
 install -m 755 target/release/mirante "$ROOT/usr/bin/mirante"
 install -m 755 "$ADMIN" "$ROOT/usr/lib/mirante/"
-cp -r target/plugins "$ROOT/usr/lib/mirante/plugins"
+for format in $FORMATS; do
+    mkdir -p "$ROOT/usr/lib/mirante/plugins/$format"
+    install -m 755 "target/plugins/$format/mirante-plugin-$format" "$ROOT/usr/lib/mirante/plugins/$format/"
+    install -m 644 "target/plugins/$format/plugin.ini" "$ROOT/usr/lib/mirante/plugins/$format/"
+done
 install -m 644 packaging/icons/io.github.mirante.Viewer.svg "$ROOT/usr/share/icons/hicolor/scalable/apps/"
 install -m 644 packaging/io.github.mirante.plugins.policy "$ROOT/usr/share/polkit-1/actions/"
 install -m 644 assets/flags/COPYING.flag-icons "$ROOT/usr/share/doc/mirante/"
@@ -50,6 +56,7 @@ chmod 644 "$ROOT/usr/share/applications/io.github.mirante.Viewer.desktop"
 install -m 755 packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm "$ROOT/DEBIAN/"
 
 rm -f dist/mirante_*.deb
+find "$ROOT" -type d -exec chmod 755 {} +
 grep -v '^#' packaging/debian/targets | while IFS='|' read -r distro depends; do
     [ -n "$distro" ] || continue
     sed -e "s/@VERSION@/$VERSION+$distro/" -e "s/@ARCH@/$ARCH/" -e "s/@DEPENDS@/$depends/" \
