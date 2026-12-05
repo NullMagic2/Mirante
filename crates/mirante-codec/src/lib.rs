@@ -13,5 +13,6 @@ pub mod packbits;
 pub mod reader;
 pub mod tar;
 pub mod tiff;
+pub mod zip;
 
 pub use reader::{ByteReader, Endian};

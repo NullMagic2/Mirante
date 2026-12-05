@@ -42,6 +42,8 @@ pub struct Frame {
     pub width: u32,
     pub height: u32,
     pub argb: Vec<u8>,
+    /// Some pixels are not fully opaque, so a backdrop should show through.
+    pub translucent: bool,
 }
 
 fn run(job: Job) -> Frame {
@@ -50,6 +52,7 @@ fn run(job: Job) -> Frame {
         width: image.width(),
         height: image.height(),
         argb: job.display.to_cairo_argb32(&image),
+        translucent: image.pixels().iter().any(|p| p[3] < 1.0),
     }
 }
 

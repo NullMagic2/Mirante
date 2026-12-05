@@ -448,6 +448,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "mirante-format-cdr"
+version = "0.1.6"
+dependencies = [
+ "mirante-codec",
+ "mirante-color",
+ "mirante-core",
+ "mirante-plugin",
+ "mirante-vector",
+]
+
+[[package]]
 name = "mirante-format-heic"
 version = "0.1.6"
 dependencies = [
@@ -500,6 +511,18 @@ dependencies = [
  "mirante-raw-panasonic",
  "mirante-raw-pentax",
  "mirante-raw-sony",
+]
+
+[[package]]
+name = "mirante-format-svg"
+version = "0.1.6"
+dependencies = [
+ "mirante-codec",
+ "mirante-core",
+ "mirante-format-jpeg",
+ "mirante-format-png",
+ "mirante-plugin",
+ "mirante-vector",
 ]
 
 [[package]]
@@ -595,6 +618,13 @@ dependencies = [
  "mirante-codec",
  "mirante-core",
  "mirante-raw",
+]
+
+[[package]]
+name = "mirante-vector"
+version = "0.1.6"
+dependencies = [
+ "mirante-core",
 ]
 
 [[package]]

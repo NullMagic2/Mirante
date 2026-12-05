@@ -5,10 +5,12 @@
 //! (RAW, Display P3, Adobe RGB) keep their colours until the very end. Every
 //! conversion is curve → 3x3 matrix through D50 XYZ → inverse curve.
 
+mod cmyk;
 mod curve;
 mod icc;
 pub mod matrix;
 
+pub use cmyk::{CmykProfile, lab_to_srgb};
 pub use curve::Curve;
 pub use icc::Profile;
 
@@ -16,7 +18,7 @@ use curve::Lookup;
 use matrix::{D65, inverse, multiply, rgb_to_pcs};
 use mirante_core::{ColorSpace, DecodeError, Image, Rgba, parallel};
 
-const SRGB_PRIMARIES: [(f64, f64); 3] = [(0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
+pub(crate) const SRGB_PRIMARIES: [(f64, f64); 3] = [(0.64, 0.33), (0.30, 0.60), (0.15, 0.06)];
 const REC2020_PRIMARIES: [(f64, f64); 3] = [(0.708, 0.292), (0.170, 0.797), (0.131, 0.046)];
 const DISPLAY_P3_PRIMARIES: [(f64, f64); 3] = [(0.680, 0.320), (0.265, 0.690), (0.150, 0.060)];
 const ADOBE_RGB_PRIMARIES: [(f64, f64); 3] = [(0.64, 0.33), (0.21, 0.71), (0.15, 0.06)];

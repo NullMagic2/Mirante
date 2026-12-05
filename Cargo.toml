@@ -12,6 +12,7 @@ members = [
     "crates/mirante-edit",
     "crates/mirante-plugin",
     "crates/mirante-raw",
+    "crates/mirante-vector",
     "crates/mirante-app",
     "plugins/bmp",
     "plugins/png",
@@ -27,6 +28,8 @@ members = [
     "plugins/raw/makers/pentax",
     "plugins/raw/makers/sony",
     "plugins/psd",
+    "plugins/svg",
+    "plugins/cdr",
 ]
 
 [workspace.package]
@@ -43,6 +46,7 @@ mirante-edit = { path = "crates/mirante-edit" }
 mirante-codec = { path = "crates/mirante-codec" }
 mirante-plugin = { path = "crates/mirante-plugin" }
 mirante-raw = { path = "crates/mirante-raw" }
+mirante-vector = { path = "crates/mirante-vector" }
 mirante-raw-canon = { path = "plugins/raw/makers/canon" }
 mirante-raw-fuji = { path = "plugins/raw/makers/fuji" }
 mirante-raw-nikon = { path = "plugins/raw/makers/nikon" }
@@ -57,6 +61,8 @@ mirante-format-tiff = { path = "plugins/tiff" }
 mirante-format-heic = { path = "plugins/heic" }
 mirante-format-raw = { path = "plugins/raw" }
 mirante-format-psd = { path = "plugins/psd" }
+mirante-format-svg = { path = "plugins/svg" }
+mirante-format-cdr = { path = "plugins/cdr" }
 gtk = "=0.18.2"
 
 [workspace.lints.rust]

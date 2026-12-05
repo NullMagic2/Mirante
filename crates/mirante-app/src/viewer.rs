@@ -22,6 +22,9 @@ const ZOOM_RANGE: (f64, f64) = (0.05, 16.0);
 const CROP_SHADE: f64 = 0.55;
 /// Side of the square handles drawn on the selection, in screen pixels.
 const HANDLE_SIZE: f64 = 8.0;
+/// Checkerboard square size and greys, behind transparent images.
+const CHECKER_SIZE: f64 = 8.0;
+const CHECKER_GREYS: (f64, f64) = (0.6, 0.75);
 
 /// A grab in progress: what was grabbed, the selection then, the press point.
 type CropDrag = (Grip, Rect, (f64, f64));
@@ -39,6 +42,8 @@ pub struct Viewer {
     pub scrolled: gtk::ScrolledWindow,
     area: gtk::DrawingArea,
     surface: RefCell<Option<cairo::ImageSurface>>,
+    /// The shown image has transparent parts, drawn over a checkerboard.
+    translucent: Cell<bool>,
     /// Size in source pixels of what is shown (the crop, unless cropping).
     image_size: Cell<Option<(u32, u32)>>,
     /// None fits the image to the window.
@@ -72,6 +77,7 @@ impl Viewer {
             scrolled,
             area,
             surface: RefCell::new(None),
+            translucent: Cell::new(false),
             image_size: Cell::new(None),
             zoom: Cell::new(None),
             crop: RefCell::new(Crop::default()),
@@ -158,6 +164,7 @@ impl Viewer {
     }
 
     pub fn show_frame(&self, frame: Frame) {
+        self.translucent.set(frame.translucent);
         self.surface.replace(icons::surface(frame.width, frame.height, frame.argb));
         self.area.queue_draw();
     }
@@ -201,6 +208,9 @@ impl Viewer {
             (f64::from(width) * placement.scale, f64::from(height) * placement.scale);
 
         if let Some(surface) = self.surface.borrow().as_ref() {
+            if self.translucent.get() {
+                draw_checkerboard(cr, placement.x, placement.y, shown_w, shown_h);
+            }
             let _ = cr.save();
             cr.translate(placement.x, placement.y);
             cr.scale(shown_w / f64::from(surface.width()), shown_h / f64::from(surface.height()));
@@ -360,6 +370,33 @@ impl Viewer {
             window.set_cursor(cursor.as_ref());
         }
     }
+}
+
+/// Light grey squares where the image will be, so transparency is visible.
+fn draw_checkerboard(cr: &cairo::Context, x: f64, y: f64, width: f64, height: f64) {
+    let _ = cr.save();
+    cr.rectangle(x, y, width, height);
+    cr.clip();
+    cr.set_source_rgb(CHECKER_GREYS.1, CHECKER_GREYS.1, CHECKER_GREYS.1);
+    let _ = cr.paint();
+    cr.set_source_rgb(CHECKER_GREYS.0, CHECKER_GREYS.0, CHECKER_GREYS.0);
+    // Only the squares inside the visible part, so zoomed-in images stay cheap.
+    let (left, top, right, bottom) = cr.clip_extents().unwrap_or((x, y, x + width, y + height));
+    let cell = |v: f64, origin: f64| ((v - origin) / CHECKER_SIZE).floor().max(0.0) as i64;
+    let (first_column, last_column) = (cell(left, x), cell(right, x) + 1);
+    let (first_row, last_row) = (cell(top, y), cell(bottom, y) + 1);
+    for row in first_row..last_row {
+        for column in (first_column..last_column).filter(|c| (c + row) % 2 == 0) {
+            cr.rectangle(
+                x + column as f64 * CHECKER_SIZE,
+                y + row as f64 * CHECKER_SIZE,
+                CHECKER_SIZE,
+                CHECKER_SIZE,
+            );
+        }
+    }
+    let _ = cr.fill();
+    let _ = cr.restore();
 }
 
 /// Shades outside the selection; draws its border, rule-of-thirds lines and handles.

@@ -1,0 +1,18 @@
+# Module: mirante.vector.manifest
+# Purpose: Draws vector artwork (paths, strokes, gradients, images, text) to pixels.
+# Created: 2026-12-05
+# Architecture: Shared by the SVG and CorelDRAW plugins; see ARCHITECTURE.md, "Vector".
+
+[package]
+name = "mirante-vector"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mirante-core.workspace = true

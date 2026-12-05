@@ -8,18 +8,22 @@ Architecture: STYLE_GUIDE.md owns coding rules; this file owns structure.
 # Mirante architecture
 
 Mirante is a GTK 3 image viewer for Ubuntu, Debian and Linux Mint, written in
-Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC and camera RAW files, crops
-and colour-corrects them non-destructively, and manages colour with ICC profiles
-end to end. Apart from `gtk`, every line (codecs, compression, colour) is ours.
+Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC, camera RAW, SVG and
+CorelDRAW files, crops and colour-corrects them non-destructively, and manages
+colour with ICC profiles end to end. Apart from `gtk`, every line (codecs,
+compression, colour, vector drawing and font reading) is ours.
 
 ## Workspace
 
 ```
 crates/
   mirante-core    Image, ColorSpace, Decoder/Encoder traits, PluginRegistry, parallel helper
-  mirante-codec   shared primitives: ByteReader, inflate/deflate, CRC/Adler, PackBits,
-                  TIFF IFDs, ISO-BMFF boxes, YCbCr/CMYK conversion
-  mirante-color   ICC parser (matrix/TRC), curves, working/display/export transforms
+  mirante-codec   shared primitives: ByteReader, inflate/deflate, gzip, ZIP, CRC/Adler,
+                  PackBits, TIFF IFDs, ISO-BMFF boxes, YCbCr/CMYK conversion
+  mirante-color   ICC parser (matrix/TRC, CMYK lookup tables), curves, Lab,
+                  working/display/export transforms
+  mirante-vector  vector drawing: paths, strokes, gradients, patterns, masks,
+                  filter effects, and system fonts (TrueType/CFF) laid out as text
   mirante-edit    Edits { crop, adjustments }, crop, area-average downscale
   mirante-raw     shared RAW parts: sensor planes, CFA patterns, demosaicing, camera
                   colour table, and `develop` (NativeRaw → linear Rec. 2020)
@@ -28,7 +32,7 @@ crates/
   mirante-app     the `mirante` binary: GTK window, settings, i18n, theme, rendering
 plugins/
   bmp png jpeg tiff psd heic raw   one crate per format: a library (`register`) and
-                                   a `mirante-plugin-<id>` executable
+  svg cdr                          a `mirante-plugin-<id>` executable
   raw/makers/<maker>               canon fuji nikon olympus panasonic pentax sony:
                                    one library per camera maker, each `decode → NativeRaw`
 packaging/        .desktop template, icon, polkit policy, Debian control and scripts
@@ -38,7 +42,8 @@ assets/flags/     language flags for the title-bar menu
 Dependencies point one way: `core` ← `codec` ← plugins; `core` ← `color`, `edit`,
 `plugin`; everything ← `app`. The app links only the PNG library (for its flag
 icons); every format reaches it through a plugin process. A plugin may use another plugin's public functions (RAW and
-HEIC call `mirante_format_jpeg`; TIFF calls it for JPEG compression).
+HEIC call `mirante_format_jpeg`; TIFF calls it for JPEG compression; SVG calls PNG
+and JPEG for embedded images). SVG and CorelDRAW draw with `mirante-vector`.
 
 ## Plugins
 
@@ -90,6 +95,8 @@ EXIF/TIFF orientation with `Image::oriented`. Encoders receive sRGB in 0..1.
 | PSD | merged composite, 8/16/32-bit, RGB/grey/CMYK/indexed | — | layers not composited |
 | HEIC | HEIF container (grid, alpha, irot/imir/clap, ICC/nclx) with our HEVC intra decoder; JPEG items | — | Main/Main 10/Main Still Picture, 4:0:0–4:4:4, up to 12-bit |
 | RAW | DNG: full pipeline; others: largest embedded JPEG preview | — | see below |
+| SVG | SVG 1.1 and .svgz: shapes, paths, CSS, gradients, patterns, clipping, masks, markers, text, filters, embedded images | — | see Vector |
+| CorelDRAW | CDR 6 to 2017+, RIFF and ZIP packages: first page | — | see Vector |
 
 ### RAW
 
@@ -168,6 +175,38 @@ tile seams. A whole photo then matches an independent reference within
 Range-extension tools that no local encoder produces are implemented but not
 reference-checked.
 
+### Vector
+
+`mirante-vector` turns paths into pixels without any library. Curves are
+flattened to polylines, strokes become small polygons wound the same way, and
+a 16-sample scanline rasterizer computes anti-aliased coverage that a `Paint`
+(colour, linear or radial gradient, or bitmap pattern) colours on a
+premultiplied `Canvas`. Clipping uses coverage masks; group opacity, masks and
+filters draw into layers. Text uses installed fonts, read directly from their
+TrueType or CFF outlines; generic and Windows family names map to the fonts
+fontconfig would pick on Ubuntu and Debian.
+
+Vector art is drawn at its natural size, enlarged so the longer side is at
+least 2048 pixels and reduced if over 8192, so it stays sharp when zoomed.
+
+The SVG plugin parses XML (with DTD entities) and CSS itself, cascades
+presentation attributes, style sheets and `style`, and follows SVG 1.1
+painting rules. Filters cover blur, offset, flood, composite, merge, blend,
+colour matrix, component transfer and morphology, in linear RGB unless the
+filter asks for sRGB. Against librsvg, 293 of 310 system SVGs match closely;
+the rest differ in font choice or small details. Linked (non-embedded) images
+cannot be shown, because a plugin only receives the file's own bytes.
+
+The CorelDRAW plugin's record layouts are ported from libcdr (MPL-2.0). It
+reads the chunk tree (including compressed `cmpr` lists and the X6+ split
+data files), styles, fills, outlines, transforms, text and bitmaps, and draws
+the first page. It goes beyond libcdr in drawing PowerClip contents, bold and
+italic text and multi-run text styles. CMYK colours use the file's embedded
+CMYK profile, or else CorelDRAW's own preview formula. Not drawn: text on a
+path, effects such as blends, contours, lenses and fountain transparency,
+vector pattern fills, and embedded OLE objects. Checked by eye against the
+previews CorelDRAW stores in 66 files from versions 10 to 2017.
+
 ## Colour pipeline
 
 ```
@@ -240,6 +279,8 @@ Editing is non-destructive for every format; no image file is ever written over.
   purple rotate/flip, orange crop, teal zoom, red revert, green export. Adjust
   shows a drawn red/green/blue additive triad. The bar stays visible with no
   image loaded, so Open is always at hand; the empty canvas shows only an icon.
+- Images with transparent parts (SVG art, PNG) are shown over a light
+  checkerboard, so dark artwork stays visible on the dark canvas.
 - Cropping:
   - The selection starts as the whole image (or the current crop), with
     handles on its corners and edges.
@@ -313,6 +354,8 @@ To run from the source tree after `./build.sh`:
 | DNG, RAW previews, HEIF container | Done, synthetic tests |
 | Native maker RAW decoders | Done; bit-exact with LibRaw on 17 CC0 samples |
 | HEVC intra decoder (HEIC) | Done; bit-exact against ffmpeg/libde265 |
+| SVG | Done; compared with librsvg on 310 system files |
+| CorelDRAW | First page drawn; checked against CorelDRAW's previews, effects missing |
 | Window, crop, adjust, zoom, language, Yaru | Done; smoke-tested under Xvfb, needs hands-on use |
 | Plugin processes, install/remove, Settings | Done; store and defaults unit-tested, UI smoke-tested |
 | .deb with default viewer and polkit helper | Builds; not yet installed on a test machine |

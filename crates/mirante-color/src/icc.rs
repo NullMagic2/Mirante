@@ -2,8 +2,8 @@
 //! Purpose: Reads matrix/TRC RGB and grey ICC profiles (v2 and v4).
 //! Created: 2026-11-16
 //! Architecture: Covers sRGB, Adobe RGB, Display P3, ProPhoto, camera and most
-//! monitor profiles. LUT-only and CMYK profiles are reported as unsupported and
-//! the caller falls back to sRGB.
+//! monitor profiles. LUT-only RGB profiles are reported as unsupported and the
+//! caller falls back to sRGB; CMYK tables live in cmyk.rs.
 
 use crate::{
     curve::Curve,
@@ -25,8 +25,8 @@ pub struct Profile {
     pub curves: [Curve; 3],
 }
 
-struct Tag {
-    signature: [u8; 4],
+pub(crate) struct Tag {
+    pub(crate) signature: [u8; 4],
     offset: usize,
     length: usize,
 }
@@ -80,7 +80,7 @@ pub fn parse(bytes: &[u8]) -> Result<Profile, DecodeError> {
     }
 }
 
-fn tag_table(bytes: &[u8]) -> Result<Vec<Tag>, DecodeError> {
+pub(crate) fn tag_table(bytes: &[u8]) -> Result<Vec<Tag>, DecodeError> {
     let mut reader = ByteReader::new(bytes, Endian::Big).at(HEADER_LENGTH)?;
     let count = reader.u32()?;
 
@@ -95,7 +95,7 @@ fn tag_table(bytes: &[u8]) -> Result<Vec<Tag>, DecodeError> {
         .collect()
 }
 
-fn tag_data<'a>(bytes: &'a [u8], tag: &Tag) -> Result<ByteReader<'a>, DecodeError> {
+pub(crate) fn tag_data<'a>(bytes: &'a [u8], tag: &Tag) -> Result<ByteReader<'a>, DecodeError> {
     let data = ByteReader::new(bytes, Endian::Big).at(tag.offset)?.bytes(tag.length)?;
     Ok(ByteReader::new(data, Endian::Big))
 }
@@ -112,7 +112,7 @@ fn xyz(mut reader: ByteReader) -> Result<[f64; 3], DecodeError> {
     Ok([fixed(&mut reader)?, fixed(&mut reader)?, fixed(&mut reader)?])
 }
 
-fn curve(mut reader: ByteReader) -> Result<Curve, DecodeError> {
+pub(crate) fn curve(mut reader: ByteReader) -> Result<Curve, DecodeError> {
     let kind = reader.bytes(4)?;
     reader.skip(4)?;
 

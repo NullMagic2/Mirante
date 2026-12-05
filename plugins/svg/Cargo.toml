@@ -1,0 +1,27 @@
+# Module: mirante.format.svg.manifest
+# Purpose: Registers the SVG format plugin.
+# Created: 2026-12-05
+# Architecture: Draws with mirante-vector; see ARCHITECTURE.md, Format plugins.
+
+[package]
+name = "mirante-format-svg"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mirante-plugin.workspace = true
+mirante-core.workspace = true
+mirante-codec.workspace = true
+mirante-vector.workspace = true
+mirante-format-png.workspace = true
+mirante-format-jpeg.workspace = true
+
+[[bin]]
+name = "mirante-plugin-svg"
+path = "src/main.rs"

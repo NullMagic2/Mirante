@@ -1,0 +1,26 @@
+# Module: mirante.format.cdr.manifest
+# Purpose: Registers the CorelDRAW format plugin.
+# Created: 2026-12-05
+# Architecture: Draws with mirante-vector; see ARCHITECTURE.md, Format plugins.
+
+[package]
+name = "mirante-format-cdr"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mirante-plugin.workspace = true
+mirante-core.workspace = true
+mirante-codec.workspace = true
+mirante-color.workspace = true
+mirante-vector.workspace = true
+
+[[bin]]
+name = "mirante-plugin-cdr"
+path = "src/main.rs"

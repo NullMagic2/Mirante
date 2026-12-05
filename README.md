@@ -20,9 +20,9 @@ writes a new file whenever you want one.
 ## What it opens
 
 PNG, JPEG, TIFF, BMP, Photoshop PSD, HEIC/HEIF and camera RAW files from Canon,
-Nikon, Sony, Fujifilm, Olympus, Panasonic and Pentax, plus DNG. Every decoder is
-written from scratch in Rust, and each format is a plugin you can add or remove
-in **Settings**.
+Nikon, Sony, Fujifilm, Olympus, Panasonic and Pentax, plus DNG, SVG and
+CorelDRAW drawings. Every decoder is written from scratch in Rust, and each
+format is a plugin you can add or remove in **Settings**.
 
 Colours are managed from start to finish: embedded profiles are honoured, and the
 picture is shown through your monitor's profile, a standard preset or an ICC
@@ -71,6 +71,6 @@ The packages appear in `dist/`.
 
 Mirante is free software under the [GNU GPL, version 3 or later](LICENSE).
 
-It includes code ported from dcraw by Dave Coffin and, for Canon CR3, from
-LibRaw. Camera colour matrices come from dcraw, and the flag icons come from
-flag-icons (MIT, see `assets/flags/COPYING.flag-icons`).
+It includes code ported from dcraw by Dave Coffin, from LibRaw (Canon CR3) and
+from libcdr (CorelDRAW, MPL-2.0). Camera colour matrices come from dcraw, and
+the flag icons come from flag-icons (MIT, see `assets/flags/COPYING.flag-icons`).

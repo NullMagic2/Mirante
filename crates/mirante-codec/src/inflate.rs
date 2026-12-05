@@ -1,7 +1,7 @@
 //! Module: mirante_codec::inflate
-//! Purpose: DEFLATE and zlib decompression (RFC 1950/1951).
+//! Purpose: DEFLATE, zlib and gzip decompression (RFC 1950/1951/1952).
 //! Created: 2026-11-16
-//! Architecture: Used by PNG, TIFF (Deflate), PSD (ZIP) and DNG; owned by the PNG work.
+//! Architecture: Used by PNG, TIFF (Deflate), PSD (ZIP), DNG, SVGZ and CorelDRAW.
 //! Huffman codes decode through a 10-bit lookup table with a canonical slow path
 //! for longer codes. The length/distance tables are shared with deflate.rs.
 
@@ -35,6 +35,11 @@ const FAST_MASK: u64 = (1 << FAST_BITS) - 1;
 const ZLIB_METHOD_DEFLATE: u8 = 8;
 const ZLIB_MAX_WINDOW_INFO: u8 = 7;
 const ZLIB_PRESET_DICTIONARY: u8 = 0x20;
+const GZIP_HEADER: usize = 10;
+const GZIP_FLAG_HEADER_CRC: u8 = 0x02;
+const GZIP_FLAG_EXTRA: u8 = 0x04;
+const GZIP_FLAG_NAME: u8 = 0x08;
+const GZIP_FLAG_COMMENT: u8 = 0x10;
 
 /// Code lengths of the fixed literal/length and distance codes (RFC 1951 3.2.6).
 pub(crate) fn fixed_lengths() -> ([u8; 288], [u8; 30]) {
@@ -375,6 +380,37 @@ pub fn zlib_decompress(data: &[u8], limit: usize) -> Result<Vec<u8>, DecodeError
     let expected = u32::from_be_bytes(trailer.try_into().expect("slice has 4 bytes"));
     if adler32(&output) != expected {
         return Err(DecodeError::corrupt("zlib checksum mismatch"));
+    }
+    Ok(output)
+}
+
+/// Decompresses a gzip member (header, DEFLATE data, CRC-32), bounded by `limit`.
+pub fn gunzip(data: &[u8], limit: usize) -> Result<Vec<u8>, DecodeError> {
+    let [0x1F, 0x8B, 8, flags, ..] = *data else {
+        return Err(DecodeError::unsupported("not a gzip DEFLATE stream"));
+    };
+    let mut at = GZIP_HEADER;
+    if flags & GZIP_FLAG_EXTRA != 0 {
+        let length = data.get(at..at + 2).ok_or_else(truncated)?;
+        at += 2 + usize::from(u16::from_le_bytes([length[0], length[1]]));
+    }
+    for flag in [GZIP_FLAG_NAME, GZIP_FLAG_COMMENT] {
+        if flags & flag != 0 {
+            let end = data
+                .get(at..)
+                .and_then(|rest| rest.iter().position(|&b| b == 0))
+                .ok_or_else(truncated)?;
+            at += end + 1;
+        }
+    }
+    if flags & GZIP_FLAG_HEADER_CRC != 0 {
+        at += 2;
+    }
+    let (output, used) = inflate_stream(data.get(at..).ok_or_else(truncated)?, limit)?;
+    let trailer = data.get(at + used..at + used + 4).ok_or_else(truncated)?;
+    let expected = u32::from_le_bytes(trailer.try_into().expect("slice has 4 bytes"));
+    if crate::checksum::crc32(&output) != expected {
+        return Err(DecodeError::corrupt("gzip checksum mismatch"));
     }
     Ok(output)
 }
