@@ -7,7 +7,13 @@
 
 use crate::i18n::{self, tr};
 use gtk::prelude::*;
+use mirante_core::Quality;
 use std::path::PathBuf;
+
+const SPACING: i32 = 12;
+const SCALE_WIDTH: i32 = 280;
+/// The level offered before the user has chosen one.
+pub const DEFAULT_LOSSY: u8 = 90;
 
 /// A named filter of glob patterns and MIME types.
 pub fn filter(name: &str, patterns: &[String], mime_types: &[&str]) -> gtk::FileFilter {
@@ -41,6 +47,9 @@ pub fn choose_file(
     setup(&dialog);
     let response = dialog.run();
     let path = dialog.filename();
+    // Closing takes effect later; hiding now keeps the chooser from lingering
+    // behind a dialog that `chosen` opens.
+    dialog.hide();
     dialog.close();
     if let (gtk::ResponseType::Accept, Some(path)) = (response, path) {
         chosen(path);
@@ -74,6 +83,61 @@ pub fn ask(
     let answer = dialog.run();
     dialog.close();
     answer
+}
+
+/// Asks for the quality to write a format that offers the choice; None when
+/// cancelled. `title` names the format.
+pub fn choose_quality(
+    parent: &impl IsA<gtk::Window>,
+    title: &str,
+    initial: Quality,
+) -> Option<Quality> {
+    let dialog = gtk::Dialog::with_buttons(
+        Some(title),
+        Some(parent),
+        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
+        &[(tr("Cancel"), gtk::ResponseType::Cancel), (tr("Export"), gtk::ResponseType::Accept)],
+    );
+    dialog.set_default_response(gtk::ResponseType::Accept);
+    if let Some(button) = dialog.widget_for_response(gtk::ResponseType::Accept) {
+        button.style_context().add_class("suggested-action");
+    }
+    let content = gtk::Box::new(gtk::Orientation::Vertical, SPACING);
+    content.set_border_width(SPACING as u32);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, SPACING);
+    let label = gtk::Label::new(Some(tr("Quality")));
+    let scale =
+        gtk::Scale::with_range(gtk::Orientation::Horizontal, 0.0, f64::from(Quality::MAX), 1.0);
+    scale.set_digits(0);
+    scale.set_value_pos(gtk::PositionType::Right);
+    scale.set_size_request(SCALE_WIDTH, -1);
+    scale.set_hexpand(true);
+    row.pack_start(&label, false, false, 0);
+    row.pack_start(&scale, true, true, 0);
+    let lossless = gtk::CheckButton::with_label(tr("Lossless"));
+    content.pack_start(&row, false, false, 0);
+    content.pack_start(&lossless, false, false, 0);
+    dialog.content_area().add(&content);
+
+    let (level, is_lossless) = match initial {
+        Quality::Lossy(level) => (level, false),
+        Quality::Lossless => (DEFAULT_LOSSY, true),
+    };
+    scale.set_value(f64::from(level));
+    lossless.set_active(is_lossless);
+    row.set_sensitive(!is_lossless);
+    let lossy_row = row.clone();
+    lossless.connect_toggled(move |check| lossy_row.set_sensitive(!check.is_active()));
+
+    dialog.show_all();
+    let response = dialog.run();
+    let chosen = if lossless.is_active() {
+        Quality::Lossless
+    } else {
+        Quality::Lossy(scale.value().round() as u8)
+    };
+    dialog.close();
+    (response == gtk::ResponseType::Accept).then_some(chosen)
 }
 
 pub fn error(parent: &impl IsA<gtk::Window>, title: &str, detail: &str) {

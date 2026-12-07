@@ -5,7 +5,7 @@
 //! build time, so it always matches the code. The viewer only reads manifests;
 //! it starts a plugin's process when a file actually needs it.
 
-use mirante_core::{FormatInfo, Magic};
+use mirante_core::{Encoder, FormatInfo, Magic};
 use std::fmt::Write;
 
 pub const FILE_NAME: &str = "plugin.ini";
@@ -22,6 +22,8 @@ pub struct Manifest {
     /// (offset, bytes) signatures; any one matching identifies the format.
     pub magic: Vec<(usize, Vec<u8>)>,
     pub writes: bool,
+    /// The encoder takes a Quality (lossy level or lossless).
+    pub quality: bool,
 }
 
 /// Ids name directories, so only lowercase letters, digits and hyphens.
@@ -46,7 +48,12 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 }
 
 impl Manifest {
-    pub fn from_format(info: &FormatInfo, executable: &str, version: &str, writes: bool) -> Self {
+    pub fn from_format(
+        info: &FormatInfo,
+        executable: &str,
+        version: &str,
+        encoder: Option<&dyn Encoder>,
+    ) -> Self {
         Self {
             id: info.id.to_owned(),
             name: info.name.to_owned(),
@@ -55,7 +62,8 @@ impl Manifest {
             extensions: info.extensions.iter().map(|e| e.to_string()).collect(),
             mime_types: info.mime_types.iter().map(|m| m.to_string()).collect(),
             magic: info.magic.iter().map(|m| (m.offset, m.bytes.to_vec())).collect(),
-            writes,
+            writes: encoder.is_some(),
+            quality: encoder.is_some_and(|encoder| encoder.offers_quality()),
         }
     }
 
@@ -69,6 +77,7 @@ impl Manifest {
             mime_types: Vec::new(),
             magic: Vec::new(),
             writes: false,
+            quality: false,
         };
         let list = |value: &str, separator: char| -> Vec<String> {
             value
@@ -89,6 +98,7 @@ impl Manifest {
                 "extensions" => manifest.extensions = list(value, ';'),
                 "mime-types" => manifest.mime_types = list(value, ';'),
                 "writes" => manifest.writes = value == "yes",
+                "quality" => manifest.quality = value == "yes",
                 "magic" => {
                     for signature in list(value, ' ') {
                         let (offset, bytes) =
@@ -115,7 +125,7 @@ impl Manifest {
         let magic: Vec<String> =
             self.magic.iter().map(|(o, b)| format!("{o}:{}", hex(b))).collect();
         format!(
-            "# Mirante image plugin\nid={}\nname={}\nversion={}\nexecutable={}\nextensions={}\nmime-types={}\nmagic={}\nwrites={}\n",
+            "# Mirante image plugin\nid={}\nname={}\nversion={}\nexecutable={}\nextensions={}\nmime-types={}\nmagic={}\nwrites={}\nquality={}\n",
             self.id,
             self.name,
             self.version,
@@ -124,6 +134,7 @@ impl Manifest {
             self.mime_types.join(";"),
             magic.join(" "),
             if self.writes { "yes" } else { "no" },
+            if self.quality { "yes" } else { "no" },
         )
     }
 
@@ -167,6 +178,7 @@ mod tests {
             mime_types: vec!["image/png".into()],
             magic: vec![(0, vec![0x89, b'P']), (4, b"ftyp".to_vec())],
             writes: true,
+            quality: true,
         };
         assert_eq!(Manifest::parse(&manifest.to_text()).unwrap(), manifest);
     }

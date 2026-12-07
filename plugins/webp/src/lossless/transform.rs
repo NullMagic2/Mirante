@@ -1,12 +1,16 @@
 //! Module: mirante_format_webp::lossless::transform
-//! Purpose: Undoes the four VP8L image transforms.
+//! Purpose: Applies and undoes the four VP8L image transforms.
 //! Created: 2026-12-07
 //! Architecture: Each transform works on the whole image in one pass; the
 //! predictor, cross-colour and subtract-green transforms rewrite the pixels in
-//! place, colour indexing expands bundled indices into a new buffer. Arithmetic
-//! follows libwebp's dsp/lossless.c exactly; ported from libwebp (BSD-3-Clause).
+//! place, colour indexing expands bundled indices into a new buffer. The encoder
+//! uses the same predictors and channel arithmetic through the forward helpers.
+//! Arithmetic follows libwebp's dsp/lossless.c exactly; ported from libwebp
+//! (BSD-3-Clause).
 
-const ARGB_BLACK: u32 = 0xff00_0000;
+pub const ARGB_BLACK: u32 = 0xff00_0000;
+/// Predictor modes 0 to 13 are defined; 14 and 15 decode like mode 0.
+pub const NUM_PREDICTOR_MODES: u32 = 14;
 
 pub enum Transform {
     Predictor {
@@ -64,6 +68,14 @@ pub fn add_pixels(a: u32, b: u32) -> u32 {
     (alpha_green & 0xff00_ff00) | (red_blue & 0x00ff_00ff)
 }
 
+/// Per-channel difference modulo 256.
+pub fn sub_pixels(a: u32, b: u32) -> u32 {
+    // The added bytes absorb the borrows between channels.
+    let alpha_green = (0x00ff_00ff + (a & 0xff00_ff00)).wrapping_sub(b & 0xff00_ff00);
+    let red_blue = (0xff00_ff00 + (a & 0x00ff_00ff)).wrapping_sub(b & 0x00ff_00ff);
+    (alpha_green & 0xff00_ff00) | (red_blue & 0x00ff_00ff)
+}
+
 fn average2(a: u32, b: u32) -> u32 {
     (((a ^ b) & 0xfefe_fefe) >> 1) + (a & b)
 }
@@ -107,40 +119,93 @@ fn clamped_add_subtract_half(left: u32, top: u32, top_left: u32) -> u32 {
     })
 }
 
-/// Adds the prediction of `mode` to pixels `start..end` of a row other than the
-/// first, at x >= 1, so the left, top-left and top-right neighbours all exist
-/// (top-right of the last column is the first pixel of the current row).
-fn predict_run(pixels: &mut [u32], start: usize, end: usize, width: usize, mode: u32) {
-    // Generic so each mode's predictor is inlined into its own loop.
-    fn run(pixels: &mut [u32], start: usize, end: usize, predict: impl Fn(&[u32], usize) -> u32) {
-        for i in start..end {
-            let prediction = predict(pixels, i);
-            pixels[i] = add_pixels(pixels[i], prediction);
-        }
-    }
+/// A loop over pixels that needs the prediction of one mode at index `i` from
+/// the pixels already known; generic so each predictor is inlined into its loop.
+pub trait PredictorLoop {
+    fn run(&mut self, predict: impl Fn(&[u32], usize) -> u32);
+}
+
+/// Runs `body` with the predictor of `mode`, valid for x >= 1 on rows other than
+/// the first (top-right of the last column is the first pixel of the current row).
+pub fn with_predictor(mode: u32, width: usize, body: &mut impl PredictorLoop) {
     let w = width;
     match mode {
-        1 => run(pixels, start, end, |p, i| p[i - 1]),
-        2 => run(pixels, start, end, |p, i| p[i - w]),
-        3 => run(pixels, start, end, |p, i| p[i - w + 1]),
-        4 => run(pixels, start, end, |p, i| p[i - w - 1]),
-        5 => run(pixels, start, end, |p, i| average2(average2(p[i - 1], p[i - w + 1]), p[i - w])),
-        6 => run(pixels, start, end, |p, i| average2(p[i - 1], p[i - w - 1])),
-        7 => run(pixels, start, end, |p, i| average2(p[i - 1], p[i - w])),
-        8 => run(pixels, start, end, |p, i| average2(p[i - w - 1], p[i - w])),
-        9 => run(pixels, start, end, |p, i| average2(p[i - w], p[i - w + 1])),
-        10 => run(pixels, start, end, |p, i| {
+        1 => body.run(|p, i| p[i - 1]),
+        2 => body.run(|p, i| p[i - w]),
+        3 => body.run(|p, i| p[i - w + 1]),
+        4 => body.run(|p, i| p[i - w - 1]),
+        5 => body.run(|p, i| average2(average2(p[i - 1], p[i - w + 1]), p[i - w])),
+        6 => body.run(|p, i| average2(p[i - 1], p[i - w - 1])),
+        7 => body.run(|p, i| average2(p[i - 1], p[i - w])),
+        8 => body.run(|p, i| average2(p[i - w - 1], p[i - w])),
+        9 => body.run(|p, i| average2(p[i - w], p[i - w + 1])),
+        10 => body.run(|p, i| {
             average2(average2(p[i - 1], p[i - w - 1]), average2(p[i - w], p[i - w + 1]))
         }),
-        11 => run(pixels, start, end, |p, i| select(p[i - w], p[i - 1], p[i - w - 1])),
-        12 => run(pixels, start, end, |p, i| {
-            clamped_add_subtract_full(p[i - 1], p[i - w], p[i - w - 1])
-        }),
-        13 => run(pixels, start, end, |p, i| {
-            clamped_add_subtract_half(p[i - 1], p[i - w], p[i - w - 1])
-        }),
-        // Modes 14 and 15 are invalid; libwebp treats them like mode 0.
-        _ => run(pixels, start, end, |_, _| ARGB_BLACK),
+        11 => body.run(|p, i| select(p[i - w], p[i - 1], p[i - w - 1])),
+        12 => body.run(|p, i| clamped_add_subtract_full(p[i - 1], p[i - w], p[i - w - 1])),
+        13 => body.run(|p, i| clamped_add_subtract_half(p[i - 1], p[i - w], p[i - w - 1])),
+        _ => body.run(|_, _| ARGB_BLACK),
+    }
+}
+
+/// Adds each pixel's prediction to its residual, in place.
+struct AddPredictions<'a> {
+    pixels: &'a mut [u32],
+    start: usize,
+    end: usize,
+}
+
+impl PredictorLoop for AddPredictions<'_> {
+    fn run(&mut self, predict: impl Fn(&[u32], usize) -> u32) {
+        for i in self.start..self.end {
+            let prediction = predict(self.pixels, i);
+            self.pixels[i] = add_pixels(self.pixels[i], prediction);
+        }
+    }
+}
+
+/// Subtracts each pixel's prediction, writing the residuals to a separate buffer
+/// so later predictions still see the original pixels.
+struct SubtractPredictions<'a> {
+    pixels: &'a [u32],
+    start: usize,
+    residuals: &'a mut [u32],
+}
+
+impl PredictorLoop for SubtractPredictions<'_> {
+    fn run(&mut self, predict: impl Fn(&[u32], usize) -> u32) {
+        for (offset, residual) in self.residuals.iter_mut().enumerate() {
+            let i = self.start + offset;
+            *residual = sub_pixels(self.pixels[i], predict(self.pixels, i));
+        }
+    }
+}
+
+/// Writes to `residuals` the residuals of row `y` from column `x` on, under
+/// `mode`, including the fixed predictors of the first row and column.
+pub fn predict_residuals(
+    pixels: &[u32],
+    width: usize,
+    y: usize,
+    mut x: usize,
+    mode: u32,
+    mut residuals: &mut [u32],
+) {
+    let row = y * width;
+    if x == 0 && !residuals.is_empty() {
+        let prediction = if y == 0 { ARGB_BLACK } else { pixels[row - width] };
+        residuals[0] = sub_pixels(pixels[row], prediction);
+        residuals = &mut residuals[1..];
+        x = 1;
+    }
+    let start = row + x;
+    if y == 0 {
+        for (offset, residual) in residuals.iter_mut().enumerate() {
+            *residual = sub_pixels(pixels[start + offset], pixels[start + offset - 1]);
+        }
+    } else {
+        with_predictor(mode, width, &mut SubtractPredictions { pixels, start, residuals });
     }
 }
 
@@ -164,7 +229,8 @@ fn add_predictions(pixels: &mut [u32], width: usize, height: usize, bits: u32, m
         while x < width {
             let x_end = ((x & !(tile_width - 1)) + tile_width).min(width);
             let mode = (tile_row[x >> bits] >> 8) & 0xf;
-            predict_run(pixels, row + x, row + x_end, width, mode);
+            let mut run = AddPredictions { pixels: &mut *pixels, start: row + x, end: row + x_end };
+            with_predictor(mode, width, &mut run);
             x = x_end;
         }
     }
@@ -193,10 +259,37 @@ fn undo_cross_color(pixels: &mut [u32], width: usize, bits: u32, multipliers: &[
     }
 }
 
+/// Forward cross-colour transform of the red channel.
+pub fn transform_red(green_to_red: u8, argb: u32) -> u8 {
+    let green = (argb >> 8) as u8;
+    (channel(argb, 16) - color_delta(green_to_red, green)) as u8
+}
+
+/// Forward cross-colour transform of the blue channel.
+pub fn transform_blue(green_to_blue: u8, red_to_blue: u8, argb: u32) -> u8 {
+    let (green, red) = ((argb >> 8) as u8, (argb >> 16) as u8);
+    (channel(argb, 0) - color_delta(green_to_blue, green) - color_delta(red_to_blue, red)) as u8
+}
+
+/// Applies the cross-colour transform `code` (as stored in the transform image) to
+/// one pixel.
+pub fn transform_color(code: u32, argb: u32) -> u32 {
+    let [green_to_red, green_to_blue, red_to_blue, _] = code.to_le_bytes();
+    let red = transform_red(green_to_red, argb);
+    let blue = transform_blue(green_to_blue, red_to_blue, argb);
+    (argb & 0xff00_ff00) | (u32::from(red) << 16) | u32::from(blue)
+}
+
 fn add_green(argb: u32) -> u32 {
     let green = (argb >> 8) & 0xff;
     let red_blue = ((argb & 0x00ff_00ff) + ((green << 16) | green)) & 0x00ff_00ff;
     (argb & 0xff00_ff00) | red_blue
+}
+
+pub fn subtract_green(argb: u32) -> u32 {
+    let green = (argb >> 8) & 0xff;
+    let red_blue = ((argb & 0x00ff_00ff) | 0xff00_ff00).wrapping_sub((green << 16) | green);
+    (argb & 0xff00_ff00) | (red_blue & 0x00ff_00ff)
 }
 
 fn expand_indices(

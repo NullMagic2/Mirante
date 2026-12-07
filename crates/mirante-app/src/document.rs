@@ -6,7 +6,7 @@
 //! in edit_store and are only baked into pixels by `export`.
 
 use crate::edit_store;
-use mirante_core::{Image, PluginRegistry};
+use mirante_core::{Encoder, Image, PluginRegistry, Quality};
 use mirante_edit::Edits;
 use std::{
     fs,
@@ -32,21 +32,32 @@ pub fn load(registry: &PluginRegistry, path: &Path) -> Result<Document, String> 
     Ok(Document { path: path.to_path_buf(), source, edits, key })
 }
 
-/// Applies the edits at full resolution and writes the file `path` names.
+/// The encoder for the format `path`'s extension names.
+pub fn encoder_for<'a>(registry: &'a PluginRegistry, path: &Path) -> Option<&'a dyn Encoder> {
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let format = registry.writable_formats().find(|format| format.has_extension(extension))?;
+    registry.encoder(format.id)
+}
+
+/// Applies the edits at full resolution and writes the file `path` names, at
+/// `quality` when its format offers the choice.
 pub fn export(
     registry: &PluginRegistry,
     source: &Image,
     edits: &Edits,
     path: &Path,
+    quality: Option<Quality>,
 ) -> Result<(), String> {
-    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
-    let format = registry
-        .writable_formats()
-        .find(|format| format.has_extension(extension))
-        .ok_or_else(|| format!("cannot write .{extension} files"))?;
-    let encoder = registry.encoder(format.id).expect("writable formats have encoders");
+    let encoder = encoder_for(registry, path).ok_or_else(|| {
+        let extension = path.extension().map(|e| e.to_string_lossy()).unwrap_or_default();
+        format!("cannot write .{extension} files")
+    })?;
     let image = mirante_color::to_export_srgb(edits.apply(source, None));
-    let bytes = encoder.encode(&image).map_err(|error| error.to_string())?;
+    let encoded = match quality {
+        Some(quality) => encoder.encode_with_quality(&image, quality),
+        None => encoder.encode(&image),
+    };
+    let bytes = encoded.map_err(|error| error.to_string())?;
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 

@@ -1,10 +1,12 @@
 //! Module: mirante_format_webp::yuv
-//! Purpose: Turns a decoded VP8 frame into RGBA bytes.
+//! Purpose: Converts between RGBA bytes and VP8's Y, U and V planes.
 //! Created: 2026-12-07
 //! Architecture: Ported from libwebp's "fancy" upsampler and its 14-bit
 //! fixed-point BT.601 conversion (dsp/upsampling.c, dsp/yuv.h; BSD-3-Clause),
 //! libwebp's default output path, so colours match its decoder exactly.
 //! Chroma is interpolated 9-3-3-1 between the four nearest chroma samples.
+//! Encoding averages each 2x2 block's colour, weighted by alpha, and flattens
+//! fully transparent areas so they cost almost nothing.
 
 use crate::vp8::YuvFrame;
 
@@ -135,6 +137,143 @@ pub fn to_rgba(frame: &YuvFrame, alpha: Option<&[u8]>) -> Vec<u8> {
     out
 }
 
+const YUV_FIX: u32 = 16;
+const YUV_HALF: i32 = 1 << (YUV_FIX - 1);
+
+fn rgb_to_y(r: i32, g: i32, b: i32) -> u8 {
+    ((16839 * r + 33059 * g + 6420 * b + YUV_HALF + (16 << YUV_FIX)) >> YUV_FIX) as u8
+}
+
+/// U or V from colour summed over four samples.
+fn clip_uv(value: i32) -> u8 {
+    let rounded = (value + (YUV_HALF << 2) + (128 << (YUV_FIX + 2))) >> (YUV_FIX + 2);
+    rounded.clamp(0, 255) as u8
+}
+
+/// Y, U and V planes covering whole macroblocks for `width` x `height` RGBA
+/// pixels; edges are repeated to fill the last macroblocks.
+pub fn from_rgba(rgba: &[u8], width: usize, height: usize) -> YuvFrame {
+    let (mb_w, mb_h) = (width.div_ceil(16), height.div_ceil(16));
+    let (y_stride, uv_stride) = (mb_w * 16, mb_w * 8);
+    let pixel = |x: usize, y: usize| {
+        let at = 4 * (y.min(height - 1) * width + x.min(width - 1));
+        let p = &rgba[at..at + 4];
+        [i32::from(p[0]), i32::from(p[1]), i32::from(p[2]), i32::from(p[3])]
+    };
+    let mut frame = YuvFrame {
+        width,
+        height,
+        y: vec![0; y_stride * mb_h * 16],
+        u: vec![0; uv_stride * mb_h * 8],
+        v: vec![0; uv_stride * mb_h * 8],
+        y_stride,
+        uv_stride,
+    };
+    for (y, row) in frame.y.chunks_exact_mut(y_stride).enumerate() {
+        for (x, out) in row.iter_mut().enumerate() {
+            let [r, g, b, _] = pixel(x, y);
+            *out = rgb_to_y(r, g, b);
+        }
+    }
+    for y in 0..mb_h * 8 {
+        for x in 0..uv_stride {
+            let samples =
+                [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(dx, dy)| pixel(2 * x + dx, 2 * y + dy));
+            let alpha: i32 = samples.iter().map(|s| s[3]).sum();
+            // Transparent samples should not tint visible ones.
+            let sum = |c: usize| -> i32 {
+                if alpha == 4 * 255 || alpha == 0 {
+                    samples.iter().map(|s| s[c]).sum()
+                } else {
+                    4 * samples.iter().map(|s| s[c] * s[3]).sum::<i32>() / alpha
+                }
+            };
+            let (r, g, b) = (sum(0), sum(1), sum(2));
+            frame.u[y * uv_stride + x] = clip_uv(-9719 * r - 19081 * g + 28800 * b);
+            frame.v[y * uv_stride + x] = clip_uv(28800 * r - 24116 * g - 4684 * b);
+        }
+    }
+    frame
+}
+
+/// Side of the blocks transparent-area cleanup works on, in luma samples.
+const CLEANUP_BLOCK: usize = 8;
+
+/// Gives the invisible luma of a partly transparent area the average of its
+/// visible samples; returns true when the area is wholly transparent.
+fn smoothen(
+    frame: &mut YuvFrame,
+    alpha: &[u8],
+    (x0, y0): (usize, usize),
+    (w, h): (usize, usize),
+) -> bool {
+    let width = frame.width;
+    let (mut sum, mut count) = (0u32, 0u32);
+    for y in y0..y0 + h {
+        for x in x0..x0 + w {
+            if alpha[y * width + x] != 0 {
+                sum += u32::from(frame.y[y * frame.y_stride + x]);
+                count += 1;
+            }
+        }
+    }
+    if count > 0 && (count as usize) < w * h {
+        let average = (sum / count) as u8;
+        for y in y0..y0 + h {
+            for x in x0..x0 + w {
+                if alpha[y * width + x] == 0 {
+                    frame.y[y * frame.y_stride + x] = average;
+                }
+            }
+        }
+    }
+    count == 0
+}
+
+/// Makes fully transparent 8x8 areas flat, each run along a row taking the
+/// colour of its first block, as libwebp does before lossy encoding.
+pub fn clean_transparent_area(frame: &mut YuvFrame, alpha: &[u8]) {
+    let (width, height) = (frame.width, frame.height);
+    let size = CLEANUP_BLOCK;
+    let flatten =
+        |plane: &mut [u8], stride: usize, (x0, y0): (usize, usize), side: usize, value: u8| {
+            for y in y0..y0 + side {
+                plane[y * stride + x0..y * stride + x0 + side].fill(value);
+            }
+        };
+    let mut y = 0;
+    while y + size <= height {
+        let mut run_colour: Option<[u8; 3]> = None;
+        let mut x = 0;
+        while x + size <= width {
+            if smoothen(frame, alpha, (x, y), (size, size)) {
+                let colour = *run_colour.get_or_insert_with(|| {
+                    let chroma = (y / 2) * frame.uv_stride + x / 2;
+                    [frame.y[y * frame.y_stride + x], frame.u[chroma], frame.v[chroma]]
+                });
+                flatten(&mut frame.y, frame.y_stride, (x, y), size, colour[0]);
+                flatten(&mut frame.u, frame.uv_stride, (x / 2, y / 2), size / 2, colour[1]);
+                flatten(&mut frame.v, frame.uv_stride, (x / 2, y / 2), size / 2, colour[2]);
+            } else {
+                run_colour = None;
+            }
+            x += size;
+        }
+        if x < width {
+            smoothen(frame, alpha, (x, y), (width - x, size));
+        }
+        y += size;
+    }
+    if y < height {
+        let mut x = 0;
+        while x < width {
+            let w = size.min(width - x);
+            smoothen(frame, alpha, (x, y), (w, height - y));
+            x += w;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +282,43 @@ mod tests {
     fn video_range_extremes_map_to_black_and_white() {
         assert_eq!(to_rgb(16, 128, 128), [0, 0, 0]);
         assert_eq!(to_rgb(235, 128, 128), [255, 255, 255]);
+    }
+
+    #[test]
+    fn colours_survive_a_round_trip() {
+        let colours =
+            [[0u8, 0, 0, 255], [255, 255, 255, 255], [200, 30, 60, 255], [20, 140, 230, 255]];
+        for colour in colours {
+            let rgba: Vec<u8> = colour.repeat(4 * 4);
+            let back = to_rgba(&from_rgba(&rgba, 4, 4), None);
+            for (a, b) in back[..3].iter().zip(&colour) {
+                assert!(a.abs_diff(*b) <= 2, "{colour:?} became {:?}", &back[..4]);
+            }
+        }
+    }
+
+    #[test]
+    fn transparent_areas_become_flat() {
+        let (width, height) = (16, 16);
+        let mut rgba = Vec::new();
+        for i in 0..width * height {
+            let visible = i % width < 8 && i / width < 8;
+            rgba.extend_from_slice(&[
+                (i * 7) as u8,
+                (i * 3) as u8,
+                90,
+                if visible { 255 } else { 0 },
+            ]);
+        }
+        let alpha: Vec<u8> = rgba.chunks(4).map(|p| p[3]).collect();
+        let mut frame = from_rgba(&rgba, width, height);
+        let visible_before = frame.y[0..8].to_vec();
+        clean_transparent_area(&mut frame, &alpha);
+        assert_eq!(frame.y[0..8], visible_before[..]);
+        let hidden = frame.y[8 * frame.y_stride + 8];
+        assert!((8..16).all(|y| {
+            frame.y[y * frame.y_stride + 8..y * frame.y_stride + 16].iter().all(|&v| v == hidden)
+        }));
     }
 
     #[test]

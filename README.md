@@ -13,7 +13,7 @@ the original file.
 - Exporting
 
  Mirante remembers your edits for next time, and **Export…**
-writes a new file whenever you want one, as PNG, JPEG or TIFF.
+writes a new file whenever you want one, as PNG, JPEG, TIFF or WebP.
 
 ![Mirante showing a camera RAW photo of a river valley](docs/screenshot.png)
 

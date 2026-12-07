@@ -10,6 +10,7 @@ use std::{collections::BTreeMap, fs, io, path::PathBuf};
 pub const LANGUAGE: &str = "language";
 pub const DISPLAY_PROFILE: &str = "display-profile";
 pub const DISABLED_PLUGINS: &str = "disabled-plugins";
+pub const EXPORT_QUALITY: &str = "export-quality";
 
 fn path() -> PathBuf {
     glib::user_config_dir().join("mirante").join("settings")

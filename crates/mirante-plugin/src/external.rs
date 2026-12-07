@@ -6,7 +6,7 @@
 //! the viewer. Errors come back as "unsupported: …" or "corrupt: …" on stderr.
 
 use crate::wire;
-use mirante_core::{DecodeError, Decoder, EncodeError, Encoder, FormatInfo, Image};
+use mirante_core::{DecodeError, Decoder, EncodeError, Encoder, FormatInfo, Image, Quality};
 use std::{
     io::{Read, Write},
     path::PathBuf,
@@ -19,6 +19,8 @@ const MAX_ERROR_TEXT: u64 = 4096;
 pub struct ExternalPlugin {
     pub info: &'static FormatInfo,
     pub executable: PathBuf,
+    /// The plugin's manifest says its encoder takes a Quality.
+    pub offers_quality: bool,
 }
 
 struct Run {
@@ -28,15 +30,15 @@ struct Run {
 }
 
 impl ExternalPlugin {
-    /// Feeds `input` to `<executable> <command>` and collects its output.
+    /// Feeds `input` to `<executable> <args>` and collects its output.
     fn run(
         &self,
-        command: &str,
+        args: &[&str],
         input: &[u8],
         read: impl FnOnce(&mut dyn Read) -> Vec<u8>,
     ) -> Result<Run, String> {
         let mut child = Command::new(&self.executable)
-            .arg(command)
+            .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -74,7 +76,7 @@ impl Decoder for ExternalPlugin {
     fn decode(&self, bytes: &[u8]) -> Result<Image, DecodeError> {
         let mut decoded = None;
         let run = self
-            .run("decode", bytes, |stdout| {
+            .run(&["decode"], bytes, |stdout| {
                 decoded = Some(wire::read_image(stdout));
                 Vec::new()
             })
@@ -100,10 +102,27 @@ impl Encoder for ExternalPlugin {
     }
 
     fn encode(&self, image: &Image) -> Result<Vec<u8>, EncodeError> {
+        self.run_encoder(image, &["encode"])
+    }
+
+    fn offers_quality(&self) -> bool {
+        self.offers_quality
+    }
+
+    fn encode_with_quality(&self, image: &Image, quality: Quality) -> Result<Vec<u8>, EncodeError> {
+        if !self.offers_quality {
+            return self.encode(image);
+        }
+        self.run_encoder(image, &["encode", &quality.to_string()])
+    }
+}
+
+impl ExternalPlugin {
+    fn run_encoder(&self, image: &Image, args: &[&str]) -> Result<Vec<u8>, EncodeError> {
         let mut input = Vec::new();
         wire::write_image(image, &mut input).map_err(|error| EncodeError(error.to_string()))?;
         let run = self
-            .run("encode", &input, |stdout| {
+            .run(args, &input, |stdout| {
                 let mut bytes = Vec::new();
                 let _ = stdout.read_to_end(&mut bytes);
                 bytes

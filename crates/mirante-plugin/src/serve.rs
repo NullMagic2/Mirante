@@ -3,10 +3,10 @@
 //! Created: 2026-11-16
 //! Architecture: A plugin crate's main.rs is one line calling `serve` with its
 //! `register` function. Commands: `manifest`, `decode` (file on stdin, MIRI on
-//! stdout) and `encode` (MIRI on stdin, file on stdout).
+//! stdout) and `encode [lossless | 0..100]` (MIRI on stdin, file on stdout).
 
 use crate::{manifest::Manifest, wire};
-use mirante_core::{DecodeError, PluginRegistry};
+use mirante_core::{DecodeError, PluginRegistry, Quality};
 use std::{
     io::{self, Read, Write},
     process::ExitCode,
@@ -34,16 +34,17 @@ pub fn serve(register: fn(&mut PluginRegistry), version: &str) -> ExitCode {
         return fail("unsupported: the plugin registered no format");
     };
     let mut input = Vec::new();
-    let command = std::env::args().nth(1).unwrap_or_default();
+    let mut args = std::env::args().skip(1);
+    let command = args.next().unwrap_or_default();
 
     match command.as_str() {
         "manifest" => {
             let executable = std::env::current_exe().ok();
             let name = executable.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy());
-            let writes = registry.encoder(info.id).is_some();
+            let encoder = registry.encoder(info.id);
             print!(
                 "{}",
-                Manifest::from_format(info, &name.unwrap_or_default(), version, writes).to_text()
+                Manifest::from_format(info, &name.unwrap_or_default(), version, encoder).to_text()
             );
             ExitCode::SUCCESS
         }
@@ -65,11 +66,22 @@ pub fn serve(register: fn(&mut PluginRegistry), version: &str) -> ExitCode {
             let Some(encoder) = registry.encoder(info.id) else {
                 return fail("unsupported: this plugin cannot write files");
             };
+            let quality = match args.next() {
+                None => None,
+                Some(arg) => match Quality::parse(&arg) {
+                    Some(quality) => Some(quality),
+                    None => return fail(format!("unsupported: encode option {arg:?}")),
+                },
+            };
             let image = match wire::read_image(&mut io::stdin().lock()) {
                 Ok(image) => image,
                 Err(error) => return fail(describe(&error)),
             };
-            match encoder.encode(&image) {
+            let encoded = match quality {
+                Some(quality) => encoder.encode_with_quality(&image, quality),
+                None => encoder.encode(&image),
+            };
+            match encoded {
                 Ok(bytes) => match io::stdout().lock().write_all(&bytes) {
                     Ok(()) => ExitCode::SUCCESS,
                     Err(error) => fail(error),
@@ -77,6 +89,6 @@ pub fn serve(register: fn(&mut PluginRegistry), version: &str) -> ExitCode {
                 Err(error) => fail(error),
             }
         }
-        _ => fail("usage: <plugin> manifest | decode | encode"),
+        _ => fail("usage: <plugin> manifest | decode | encode [lossless | 0..100]"),
     }
 }

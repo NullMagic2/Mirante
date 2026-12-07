@@ -136,9 +136,14 @@ pub fn registry(installed: &[Installed]) -> PluginRegistry {
         let info = plugin.manifest.leak_format();
         let executable = plugin.dir.join(&plugin.manifest.executable);
         if plugin.manifest.writes {
-            registry.add_encoder(ExternalPlugin { info, executable: executable.clone() });
+            let offers_quality = plugin.manifest.quality;
+            registry.add_encoder(ExternalPlugin {
+                info,
+                executable: executable.clone(),
+                offers_quality,
+            });
         }
-        registry.add_decoder(ExternalPlugin { info, executable });
+        registry.add_decoder(ExternalPlugin { info, executable, offers_quality: false });
     }
     registry
 }

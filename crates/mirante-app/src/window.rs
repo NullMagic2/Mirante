@@ -13,12 +13,13 @@ use crate::{
     i18n::{self, tr},
     plugins,
     render::{self, Job, Renderer},
-    settings_dialog,
+    settings, settings_dialog,
     toolbar::Toolbar,
     viewer::Viewer,
 };
 use gtk::{gdk, gio, glib, prelude::*};
 use mirante_color::{DisplayTransform, Profile};
+use mirante_core::Quality;
 use mirante_edit::{Edits, Orientation};
 use std::{
     cell::{Cell, OnceCell, RefCell},
@@ -575,10 +576,23 @@ impl Window {
             return dialogs::error(&self.window, "Could not export the image", detail);
         }
         let registry = plugins::registry();
+        let mut quality = None;
+        if let Some(encoder) = document::encoder_for(&registry, &path)
+            && encoder.offers_quality()
+        {
+            let saved = settings::get(settings::EXPORT_QUALITY).and_then(|t| Quality::parse(&t));
+            let initial = saved.unwrap_or(Quality::Lossy(dialogs::DEFAULT_LOSSY));
+            let Some(chosen) = dialogs::choose_quality(&self.window, encoder.info().name, initial)
+            else {
+                return;
+            };
+            let _ = settings::set(settings::EXPORT_QUALITY, Some(&chosen.to_string()));
+            quality = Some(chosen);
+        }
         let weak = Rc::downgrade(self);
         let target = path.clone();
         render::in_background(
-            move || document::export(&registry, &source, &edits, &target),
+            move || document::export(&registry, &source, &edits, &target, quality),
             move |result| {
                 let Some(this) = weak.upgrade() else { return };
                 if let Err(error) = result {

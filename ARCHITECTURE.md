@@ -54,11 +54,13 @@ also mean a decoder that crashes on a hostile file only fails that file.
 
 - **Protocol.** `<exe> decode` reads the file on stdin and writes a MIRI image
   on stdout: a 20-byte header, the ICC profile, then RGBA samples as u16 for
-  encoded colour or f32 for linear data. `<exe> encode` does the reverse. Errors
-  go to stderr as `unsupported: …` or `corrupt: …` with a non-zero exit.
+  encoded colour or f32 for linear data. `<exe> encode` does the reverse;
+  formats that trade size for fidelity also take `lossless` or a quality
+  `0`–`100` (`Quality` in mirante-core). Errors go to stderr as
+  `unsupported: …` or `corrupt: …` with a non-zero exit.
 - **Manifest.** `<exe> manifest` prints `plugin.ini`: id, name, version,
-  executable, extensions, MIME types, magic bytes (`offset:hex`) and whether it
-  writes. The build generates it, so it always matches the code. The viewer
+  executable, extensions, MIME types, magic bytes (`offset:hex`), whether it
+  writes and whether it takes a quality. The build generates it, so it always matches the code. The viewer
   matches magic itself and starts a process only to decode or save.
 - **Choosing a decoder.** A decoder whose magic **and** extension both match
   wins, then magic alone, then extension alone. This is how a `.nef` (TIFF
@@ -95,7 +97,7 @@ EXIF/TIFF orientation with `Image::oriented`. Encoders receive sRGB in 0..1.
 | PSD | merged composite, 8/16/32-bit, RGB/grey/CMYK/indexed | — | layers not composited |
 | HEIC | HEIF container (grid, alpha, irot/imir/clap, ICC/nclx) with our HEVC intra decoder; JPEG items | — | Main/Main 10/Main Still Picture, 4:0:0–4:4:4, up to 12-bit |
 | AVIF | HEIF container shared with HEIC, with our AV1 decoder for `av01` items | — | still images (key/intra frames), 8–12-bit, 4:0:0–4:4:4 |
-| WebP | lossy (VP8) and lossless (VP8L), ALPH alpha, ICC, EXIF orientation | — | animations show their first frame |
+| WebP | lossy (VP8) and lossless (VP8L), ALPH alpha, ICC, EXIF orientation | lossy at a chosen quality with ALPH alpha, or lossless | animations show their first frame |
 | RAW | DNG: full pipeline; others: largest embedded JPEG preview | — | see below |
 | SVG | SVG 1.1 and .svgz: shapes, paths, CSS, gradients, patterns, clipping, masks, markers, text, filters, embedded images | — | see Vector |
 | CorelDRAW | CDR 6 to 2017+, RIFF and ZIP packages: first page | — | see Vector |
@@ -228,6 +230,25 @@ palettes of every size, all alpha filters, odd sizes down to 1x1, and
 animations. Alpha dithering, an optional libwebp output setting, is not done. A
 12 MP lossy photo decodes in about 0.4 s.
 
+Encoding is ours too, following libwebp's defaults (`encode.rs` writes the
+container):
+- `vp8/encode/` is libwebp's method 4: `analysis.rs` sorts macroblocks into
+  four segments by detail so smooth areas get finer quantizers; each
+  macroblock then tries every 16x16, 4x4 and chroma mode and keeps the lowest
+  rate-distortion score (`cost.rs`, `quant.rs`, `transform.rs`), with chroma
+  DC error diffusion below quality 99. Macroblocks are rebuilt with the
+  decoder's own code, and token probabilities are fitted before writing.
+  Quality maps to quantizers as in libwebp, so files come out within about 1%
+  of libwebp's size and PSNR at the same quality. An 8 MP photo takes about
+  1.4 s.
+- `lossless/encode/` writes VP8L like libwebp's method 4: palette or
+  predictor, cross-colour and subtract-green transforms chosen by entropy,
+  hash-chain LZ77 with a cost-based reparse, a colour cache and per-tile
+  prefix codes. Files are 0.93-1.02x libwebp's size; a 12 MP photo takes
+  about 3 s. `alpha.rs` writes the ALPH plane of lossy files with it.
+- `yuv.rs` converts RGBA to Y'CbCr 4:2:0 with alpha-weighted chroma and, like
+  libwebp, flattens wholly transparent areas, whose colour nobody sees.
+
 ### Vector
 
 `mirante-vector` turns paths into pixels without any library. Curves are
@@ -316,9 +337,10 @@ Editing is non-destructive for every format; no image file is ever written over.
 - *Revert to Original* removes them.
 - *Export…* writes a new file with the edits applied. Its default name is
   `<name>-edited.<ext>`, and exporting over the original is refused. The
-  dialog offers one filter per writable format (PNG, JPEG, TIFF); choosing a
-  filter changes the name's extension, and a name without a writable
-  extension gets the chosen one.
+  dialog offers one filter per writable format (PNG, JPEG, TIFF, WebP);
+  choosing a filter changes the name's extension, and a name without a
+  writable extension gets the chosen one. A format that takes a quality
+  (WebP) then asks for one, 0–100 or lossless, and remembers the answer.
 
 ## Application
 
@@ -411,7 +433,7 @@ To run from the source tree after `./build.sh`:
 | Native maker RAW decoders | Done; bit-exact with LibRaw on 17 CC0 samples |
 | HEVC intra decoder (HEIC) | Done; bit-exact against ffmpeg/libde265 |
 | AV1 intra decoder (AVIF) | Done; bit-exact against libdav1d on libaom, rav1e and SVT-AV1 streams |
-| WebP (VP8, VP8L, alpha) | Done; bit-exact against libwebp |
+| WebP (VP8, VP8L, alpha) | Done; decoder bit-exact against libwebp, encoders checked with it |
 | SVG | Done; compared with librsvg on 310 system files |
 | CorelDRAW | First page drawn; checked against CorelDRAW's previews, effects missing |
 | Window, crop, adjust, zoom, language, Yaru | Done; smoke-tested under Xvfb, needs hands-on use |

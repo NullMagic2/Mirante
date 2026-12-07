@@ -1,4 +1,4 @@
-//! Module: mirante_format_webp::lossless::tests
+//! Module: mirante_format_webp::lossless::decode::tests
 //! Purpose: Tests the VP8L decoder on hand-made streams and on a generated corpus.
 //! Created: 2026-12-07
 //! Architecture: A small LSB-first bit writer builds streams by hand; the ignored

@@ -9,6 +9,7 @@
 //! over the finished frame. Dithering, an output option, is not implemented.
 
 mod bool_decoder;
+pub mod encode;
 mod filter;
 mod predict;
 mod tables;
@@ -697,6 +698,20 @@ fn reconstruct(
     modes: &BlockModes,
     residuals: &Residuals,
 ) {
+    load_borders(scratch, top_samples, (mb_x, mb_y), mb_w);
+    predict_and_add(scratch, (mb_x, mb_y), modes, residuals);
+    if mb_y + 1 < mb_h {
+        save_bottom(scratch, &mut top_samples[mb_x]);
+    }
+}
+
+/// Fills the scratch block's left, top and top-right borders for a macroblock.
+fn load_borders(
+    scratch: &mut [u8],
+    top_samples: &[[u8; 32]],
+    (mb_x, mb_y): (usize, usize),
+    mb_w: usize,
+) {
     // The previous macroblock's right columns become this one's left border.
     if mb_x > 0 {
         for j in -1..16isize {
@@ -710,27 +725,35 @@ fn reconstruct(
             }
         }
     }
+    let top_right = Y_OFFSET - BPS + 16;
     if mb_y > 0 {
         let top = &top_samples[mb_x];
         scratch[Y_OFFSET - BPS..Y_OFFSET - BPS + 16].copy_from_slice(&top[..16]);
         scratch[U_OFFSET - BPS..U_OFFSET - BPS + 8].copy_from_slice(&top[16..24]);
         scratch[V_OFFSET - BPS..V_OFFSET - BPS + 8].copy_from_slice(&top[24..32]);
+        let right: [u8; 4] = if mb_x + 1 >= mb_w {
+            [top[15]; 4]
+        } else {
+            top_samples[mb_x + 1][..4].try_into().expect("four samples")
+        };
+        scratch[top_right..top_right + 4].copy_from_slice(&right);
     }
+    // 4x4 blocks on the right edge all see the macroblock's top-right samples.
+    for k in 1..4 {
+        scratch.copy_within(top_right..top_right + 4, top_right + 4 * k * BPS);
+    }
+}
+
+/// Predicts the macroblock in the scratch block and adds its residuals.
+fn predict_and_add(
+    scratch: &mut [u8],
+    (mb_x, mb_y): (usize, usize),
+    modes: &BlockModes,
+    residuals: &Residuals,
+) {
     let coeffs = &residuals.coeffs;
     let mut bits = residuals.non_zero_y;
     if modes.is_i4x4 {
-        let top_right = Y_OFFSET - BPS + 16;
-        if mb_y > 0 {
-            let right: [u8; 4] = if mb_x + 1 >= mb_w {
-                [top_samples[mb_x][15]; 4]
-            } else {
-                top_samples[mb_x + 1][..4].try_into().expect("four samples")
-            };
-            scratch[top_right..top_right + 4].copy_from_slice(&right);
-        }
-        for k in 1..4 {
-            scratch.copy_within(top_right..top_right + 4, top_right + 4 * k * BPS);
-        }
         for n in 0..16 {
             let at = Y_OFFSET + (n / 4) * 4 * BPS + (n % 4) * 4;
             predict::predict_4x4(scratch, at, modes.modes[n]);
@@ -753,13 +776,13 @@ fn reconstruct(
     predict::predict_block(scratch, V_OFFSET, 8, modes.uv_mode, edges);
     add_chroma_residual(residuals.non_zero_uv, &coeffs[256..320], scratch, U_OFFSET);
     add_chroma_residual(residuals.non_zero_uv >> 8, &coeffs[320..384], scratch, V_OFFSET);
+}
 
-    if mb_y + 1 < mb_h {
-        let top = &mut top_samples[mb_x];
-        top[..16].copy_from_slice(&scratch[Y_OFFSET + 15 * BPS..Y_OFFSET + 15 * BPS + 16]);
-        top[16..24].copy_from_slice(&scratch[U_OFFSET + 7 * BPS..U_OFFSET + 7 * BPS + 8]);
-        top[24..32].copy_from_slice(&scratch[V_OFFSET + 7 * BPS..V_OFFSET + 7 * BPS + 8]);
-    }
+/// Keeps the macroblock's unfiltered bottom row for the row below.
+fn save_bottom(scratch: &[u8], top: &mut [u8; 32]) {
+    top[..16].copy_from_slice(&scratch[Y_OFFSET + 15 * BPS..Y_OFFSET + 15 * BPS + 16]);
+    top[16..24].copy_from_slice(&scratch[U_OFFSET + 7 * BPS..U_OFFSET + 7 * BPS + 8]);
+    top[24..32].copy_from_slice(&scratch[V_OFFSET + 7 * BPS..V_OFFSET + 7 * BPS + 8]);
 }
 
 /// Adds one luma block's residual; the top two bits of `bits` say how much

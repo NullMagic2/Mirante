@@ -12,6 +12,8 @@ pub const CATALOG: &[(&str, [&str; 3])] = &[
     ("Cancel", ["Cancelar", "Ακύρωση", "Cancelar"]),
     ("Export", ["Exportar", "Εξαγωγή", "Exportar"]),
     ("Export…", ["Exportar…", "Εξαγωγή…", "Exportar…"]),
+    ("Quality", ["Qualidade", "Ποιότητα", "Calidad"]),
+    ("Lossless", ["Sem perdas", "Χωρίς απώλειες", "Sin pérdida"]),
     ("Previous", ["Anterior", "Προηγούμενη", "Anterior"]),
     ("Next", ["Próxima", "Επόμενη", "Siguiente"]),
     ("Crop", ["Recortar", "Περικοπή", "Recortar"]),

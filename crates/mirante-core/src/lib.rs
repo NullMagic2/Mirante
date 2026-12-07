@@ -10,5 +10,7 @@ mod plugin;
 mod registry;
 
 pub use image::{ColorSpace, Image, ImageError, Rgba};
-pub use plugin::{DecodeError, Decoder, EncodeError, Encoder, FormatInfo, MAX_PIXELS, Magic};
+pub use plugin::{
+    DecodeError, Decoder, EncodeError, Encoder, FormatInfo, MAX_PIXELS, Magic, Quality,
+};
 pub use registry::{PluginRegistry, SNIFF_LENGTH};
