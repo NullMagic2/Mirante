@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "mirante"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "gtk",
  "mirante-codec",
@@ -414,14 +414,14 @@ dependencies = [
 
 [[package]]
 name = "mirante-codec"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-core",
 ]
 
 [[package]]
 name = "mirante-color"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -429,18 +429,28 @@ dependencies = [
 
 [[package]]
 name = "mirante-core"
-version = "0.1.6"
+version = "0.1.7"
 
 [[package]]
 name = "mirante-edit"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-core",
 ]
 
 [[package]]
+name = "mirante-format-avif"
+version = "0.1.7"
+dependencies = [
+ "mirante-codec",
+ "mirante-core",
+ "mirante-format-heic",
+ "mirante-plugin",
+]
+
+[[package]]
 name = "mirante-format-bmp"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -449,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-cdr"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-color",
@@ -460,7 +470,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-heic"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -470,7 +480,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-jpeg"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -479,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-png"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -488,7 +498,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-psd"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -497,7 +507,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-raw"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -515,7 +525,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-svg"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -527,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-format-tiff"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -537,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-plugin"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -545,7 +555,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-color",
@@ -556,7 +566,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-canon"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -566,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-fuji"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -575,7 +585,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-nikon"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -585,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-olympus"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -594,7 +604,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-panasonic"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -603,7 +613,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-pentax"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -613,7 +623,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-raw-sony"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-codec",
  "mirante-core",
@@ -622,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "mirante-vector"
-version = "0.1.6"
+version = "0.1.7"
 dependencies = [
  "mirante-core",
 ]

@@ -30,10 +30,11 @@ members = [
     "plugins/psd",
     "plugins/svg",
     "plugins/cdr",
+    "plugins/avif",
 ]
 
 [workspace.package]
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.85"
 license = "GPL-3.0-or-later"
@@ -63,6 +64,7 @@ mirante-format-raw = { path = "plugins/raw" }
 mirante-format-psd = { path = "plugins/psd" }
 mirante-format-svg = { path = "plugins/svg" }
 mirante-format-cdr = { path = "plugins/cdr" }
+mirante-format-avif = { path = "plugins/avif" }
 gtk = "=0.18.2"
 
 [workspace.lints.rust]

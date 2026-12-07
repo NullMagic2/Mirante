@@ -2,13 +2,15 @@
 //! Purpose: Decodes the primary image of a HEIC/HEIF file into an Image.
 //! Created: 2026-11-16
 //! Architecture: Walks the parsed container: grid and identity derivations, coded
-//! items (HEVC through hevc::decode_intra, JPEG through the JPEG plugin), the alpha
-//! auxiliary, colour tagging and finally the transformative properties.
+//! items (HEVC through hevc::decode_intra, JPEG through the JPEG plugin, other
+//! codecs through an ItemCodec a calling plugin supplies, such as AVIF's AV1),
+//! the alpha auxiliary, colour tagging and finally the transformative properties.
 
 use crate::colour::ColourInfo;
 use crate::container::{HeifFile, Item, type_name};
 use crate::grid::{self, ImageGrid};
-use crate::properties::Property;
+use crate::planes::Planes;
+use crate::properties::{Nclx, Property};
 use crate::{hevc, transform, ycbcr};
 use mirante_core::{ColorSpace, DecodeError, Image};
 use std::borrow::Cow;
@@ -24,24 +26,47 @@ enum Purpose {
     Alpha,
 }
 
+/// A video codec for one coded item type, supplied by the plugin that owns it.
+pub struct ItemCodec {
+    /// The item type, e.g. `av01`.
+    pub item_type: [u8; 4],
+    /// The configuration property box, e.g. `av1C`.
+    pub config_box: [u8; 4],
+    /// Decodes an item from its configuration box payload and its data.
+    pub decode: fn(config: &[u8], data: &[u8]) -> Result<Planes, DecodeError>,
+    /// The colour description inside the configuration, used when the item
+    /// has no `colr` property.
+    pub colour: fn(config: &[u8]) -> Option<Nclx>,
+}
+
 pub fn decode(bytes: &[u8]) -> Result<Image, DecodeError> {
+    decode_with(bytes, &[])
+}
+
+/// Decodes the primary image, using `codecs` for item types HEIC lacks.
+pub fn decode_with(bytes: &[u8], codecs: &[ItemCodec]) -> Result<Image, DecodeError> {
     let file = HeifFile::parse(bytes)?;
-    decode_image(&file, file.primary, 0)
+    decode_image(&file, codecs, file.primary, 0)
 }
 
 /// Decodes an item as displayed: pixels, alpha, colour space, then geometry.
-fn decode_image(file: &HeifFile<'_>, id: u32, depth: u32) -> Result<Image, DecodeError> {
+fn decode_image(
+    file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
+    id: u32,
+    depth: u32,
+) -> Result<Image, DecodeError> {
     if depth > MAX_DERIVATION_DEPTH {
         return Err(DecodeError::corrupt("HEIF derived images nest too deeply"));
     }
     let item = file.item(id)?;
     let mut image = if item.item_type == *b"iden" {
         check_essential(file, item)?;
-        decode_image(file, single_input(file, item)?, depth + 1)?
+        decode_image(file, codecs, single_input(file, item)?, depth + 1)?
     } else {
-        let colour = colour_info(file, item);
-        let image = decode_pixels(file, item, &colour, Purpose::Colour)?;
-        colour.finish(with_alpha(file, id, image)?)?
+        let colour = colour_info(file, codecs, item);
+        let image = decode_pixels(file, codecs, item, &colour, Purpose::Colour)?;
+        colour.finish(with_alpha(file, codecs, id, image)?)?
     };
     for (property, _) in file.properties(item).filter(|(p, _)| p.is_transform()) {
         image = transform::apply(image, property)?;
@@ -52,12 +77,13 @@ fn decode_image(file: &HeifFile<'_>, id: u32, depth: u32) -> Result<Image, Decod
 /// A coded or grid item as RGB in its coded encoding, with opaque alpha.
 fn decode_pixels(
     file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
     item: &Item,
     colour: &ColourInfo,
     purpose: Purpose,
 ) -> Result<Image, DecodeError> {
     if item.item_type != *b"grid" {
-        return decode_coded(file, item, colour, purpose);
+        return decode_coded(file, codecs, item, colour, purpose);
     }
     check_essential(file, item)?;
     let layout = ImageGrid::parse(&file.item_data(item)?)?;
@@ -66,48 +92,54 @@ fn decode_pixels(
         return Err(DecodeError::corrupt("image grid tile count does not match its layout"));
     }
     if purpose == Purpose::Colour {
-        match decode_hevc_grid(file, &layout, tiles, colour) {
+        match decode_planar_grid(file, codecs, &layout, tiles, colour) {
             Some(Err(DecodeError::Unsupported(_))) | None => {}
             Some(result) => return result,
         }
     }
     let decoded = in_parallel(tiles, |&tile| {
         let tile = file.item(tile)?;
-        let tile_colour = colour_info(file, tile).or(colour);
-        let image = decode_coded(file, tile, &tile_colour, purpose)?;
+        let tile_colour = colour_info(file, codecs, tile).or(colour);
+        let image = decode_coded(file, codecs, tile, &tile_colour, purpose)?;
         // libheif gives each tile of a grid its own alpha auxiliary.
         match purpose {
-            Purpose::Colour => with_alpha(file, tile.id, image),
+            Purpose::Colour => with_alpha(file, codecs, tile.id, image),
             Purpose::Alpha => Ok(image),
         }
     });
     grid::assemble(&layout, decoded)
 }
 
-/// Stitches a grid of plain HEVC tiles as YCbCr planes and converts it once, so
-/// chroma upsampling crosses tile seams as in a single picture. None (or an
-/// Unsupported layout) means: decode tile by tile instead.
-fn decode_hevc_grid(
+/// Stitches a grid of plain video-coded tiles (one codec) as YCbCr planes and
+/// converts it once, so chroma upsampling crosses tile seams as in a single
+/// picture. None (or an Unsupported layout) means: decode tile by tile instead.
+fn decode_planar_grid(
     file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
     layout: &ImageGrid,
     tiles: &[u32],
     colour: &ColourInfo,
 ) -> Option<Result<Image, DecodeError>> {
     let nclx = colour.matrix_nclx();
+    let first_type = file.item(*tiles.first()?).ok()?.item_type;
+    let planar = first_type == *b"hvc1" || codecs.iter().any(|c| c.item_type == first_type);
     let plain = |id: u32| {
         file.item(id).is_ok_and(|tile| {
-            tile.item_type == *b"hvc1"
+            tile.item_type == first_type
                 && alpha_item(file, id).is_none()
-                && colour_info(file, tile).or(colour).matrix_nclx() == nclx
+                && colour_info(file, codecs, tile).or(colour).matrix_nclx() == nclx
         })
     };
+    if !planar {
+        return None;
+    }
     if !tiles.iter().all(|&id| plain(id)) {
         return None;
     }
     let planes = in_parallel(tiles, |&id| {
         let tile = file.item(id)?;
         check_essential(file, tile)?;
-        let planes = hevc_planes(file, tile)?;
+        let planes = coded_planes(file, codecs, tile)?;
         let size = item_size(file, tile).unwrap_or((planes.width(), planes.height()));
         Ok((planes, size))
     });
@@ -117,13 +149,40 @@ fn decode_hevc_grid(
     )
 }
 
-fn hevc_planes(file: &HeifFile<'_>, item: &Item) -> Result<crate::planes::Planes, DecodeError> {
-    let config = file.properties(item).find_map(|(p, _)| match p {
-        Property::Hevc(config) => Some(config),
+/// YCbCr planes of an HEVC item or of an item a supplied codec handles.
+fn coded_planes(
+    file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
+    item: &Item,
+) -> Result<Planes, DecodeError> {
+    if item.item_type == *b"hvc1" {
+        let config = file.properties(item).find_map(|(p, _)| match p {
+            Property::Hevc(config) => Some(config),
+            _ => None,
+        });
+        let config = config.ok_or_else(|| DecodeError::corrupt("HEVC item without hvcC"))?;
+        return hevc::decode_intra(config, &file.item_data(item)?);
+    }
+    let codec = item_codec(codecs, item)
+        .ok_or_else(|| DecodeError::unsupported(format!("HEIF item type '{}'", type_name(item))))?;
+    let config = codec_config(file, codec, item).ok_or_else(|| {
+        let name = mirante_codec::isobmff::fourcc_text(codec.config_box);
+        DecodeError::corrupt(format!("{} item without {name}", type_name(item)))
+    })?;
+    (codec.decode)(config, &file.item_data(item)?)
+}
+
+fn item_codec<'c>(codecs: &'c [ItemCodec], item: &Item) -> Option<&'c ItemCodec> {
+    codecs.iter().find(|codec| codec.item_type == item.item_type)
+}
+
+fn codec_config<'f>(file: &'f HeifFile<'_>, codec: &ItemCodec, item: &Item) -> Option<&'f [u8]> {
+    file.properties(item).find_map(|(p, _)| match p {
+        Property::CodecConfig(kind, payload) if *kind == codec.config_box => {
+            Some(payload.as_slice())
+        }
         _ => None,
-    });
-    let config = config.ok_or_else(|| DecodeError::corrupt("HEVC item without hvcC"))?;
-    hevc::decode_intra(config, &file.item_data(item)?)
+    })
 }
 
 /// Maps `work` over `items` on all cores, yielding results in order. Only one
@@ -150,16 +209,18 @@ fn in_parallel<'a, T: Sync, R: Send + 'a>(
 
 fn decode_coded(
     file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
     item: &Item,
     colour: &ColourInfo,
     purpose: Purpose,
 ) -> Result<Image, DecodeError> {
-    if matches!(&item.item_type, b"hvc1" | b"jpeg") {
+    let planar = item.item_type == *b"hvc1" || item_codec(codecs, item).is_some();
+    if planar || item.item_type == *b"jpeg" {
         check_essential(file, item)?;
     }
     match &item.item_type {
-        b"hvc1" => {
-            let planes = hevc_planes(file, item)?;
+        _ if planar => {
+            let planes = coded_planes(file, codecs, item)?;
             let (width, height) =
                 item_size(file, item).unwrap_or((planes.width(), planes.height()));
             let nclx = colour.matrix_nclx();
@@ -216,7 +277,9 @@ fn check_essential(file: &HeifFile<'_>, item: &Item) -> Result<(), DecodeError> 
     Ok(())
 }
 
-fn colour_info(file: &HeifFile<'_>, item: &Item) -> ColourInfo {
+/// The item's colour properties; without `colr`, a supplied codec may
+/// describe the colour inside its configuration.
+fn colour_info(file: &HeifFile<'_>, codecs: &[ItemCodec], item: &Item) -> ColourInfo {
     let mut info = ColourInfo::default();
     for (property, _) in file.properties(item) {
         match property {
@@ -224,6 +287,11 @@ fn colour_info(file: &HeifFile<'_>, item: &Item) -> ColourInfo {
             Property::Icc(icc) if info.icc.is_none() => info.icc = Some(Arc::from(icc.as_slice())),
             _ => {}
         }
+    }
+    if info.nclx.is_none()
+        && let Some(codec) = item_codec(codecs, item)
+    {
+        info.nclx = codec_config(file, codec, item).and_then(codec.colour);
     }
     info
 }
@@ -250,10 +318,20 @@ fn alpha_item(file: &HeifFile<'_>, master: u32) -> Option<u32> {
 }
 
 /// Adds the item's alpha auxiliary, if it has one, undoing premultiplication.
-fn with_alpha(file: &HeifFile<'_>, id: u32, mut image: Image) -> Result<Image, DecodeError> {
+fn with_alpha(
+    file: &HeifFile<'_>,
+    codecs: &[ItemCodec],
+    id: u32,
+    mut image: Image,
+) -> Result<Image, DecodeError> {
     if let Some(alpha) = alpha_item(file, id) {
         let premultiplied = file.references_from(id, *b"prem").contains(&alpha);
-        let alpha = decode_pixels(file, file.item(alpha)?, &ColourInfo::default(), Purpose::Alpha)?;
+        let item = file.item(alpha)?;
+        // Alpha ignores `colr`, but a codec's own range flag still applies.
+        let codec = item_codec(codecs, item);
+        let nclx = codec.and_then(|codec| codec_config(file, codec, item).and_then(codec.colour));
+        let colour = ColourInfo { nclx, icc: None };
+        let alpha = decode_pixels(file, codecs, item, &colour, Purpose::Alpha)?;
         attach_alpha(&mut image, &alpha, premultiplied);
     }
     Ok(image)

@@ -38,6 +38,8 @@ pub enum Property {
     Auxiliary(String),
     /// `jpgC`: JPEG headers to put in front of every JPEG-coded item.
     JpegPrefix(Vec<u8>),
+    /// A codec configuration a plugin decodes itself (`av1C`), kept raw.
+    CodecConfig(FourCc, Vec<u8>),
     Other(FourCc),
 }
 
@@ -79,6 +81,7 @@ impl Property {
             }
             b"auxC" => Self::Auxiliary(c_string(&mut item.full()?.reader())?),
             b"jpgC" => Self::JpegPrefix(item.payload.to_vec()),
+            b"av1C" => Self::CodecConfig(*b"av1C", item.payload.to_vec()),
             other => Self::Other(*other),
         })
     }

@@ -1,0 +1,26 @@
+# Module: mirante.format.avif.manifest
+# Purpose: Registers the AVIF format plugin.
+# Created: 2026-12-06
+# Architecture: Our own AV1 decoder inside the HEIC plugin's HEIF pipeline;
+# see ARCHITECTURE.md, Format plugins.
+
+[package]
+name = "mirante-format-avif"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mirante-plugin.workspace = true
+mirante-core.workspace = true
+mirante-codec.workspace = true
+mirante-format-heic.workspace = true
+
+[[bin]]
+name = "mirante-plugin-avif"
+path = "src/main.rs"

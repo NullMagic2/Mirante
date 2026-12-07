@@ -71,6 +71,14 @@ impl PluginRegistry {
         self.readable_formats().any(|info| info.has_extension(extension))
     }
 
+    /// True when some encoder claims the path's extension.
+    pub fn can_write(&self, path: &Path) -> bool {
+        let Some(extension) = path.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        self.writable_formats().any(|info| info.has_extension(extension))
+    }
+
     pub fn mime_types(&self) -> Vec<&'static str> {
         let mut types: Vec<_> =
             self.readable_formats().flat_map(|i| i.mime_types).copied().collect();

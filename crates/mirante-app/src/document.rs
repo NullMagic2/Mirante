@@ -65,6 +65,12 @@ pub fn neighbour(registry: &PluginRegistry, path: &Path, step: isize) -> Option<
     (next != index).then(|| files[next as usize].clone())
 }
 
+/// `name` with its extension replaced (or added) for another format.
+pub fn with_extension(name: &str, extension: &str) -> String {
+    let stem = Path::new(name).file_stem().map_or(name.into(), |stem| stem.to_string_lossy());
+    format!("{stem}.{extension}")
+}
+
 /// A file name for exporting: the original stem plus "-edited", in a format we
 /// can write, so the default never points at the original.
 pub fn suggested_name(registry: &PluginRegistry, path: &Path) -> String {
@@ -73,4 +79,15 @@ pub fn suggested_name(registry: &PluginRegistry, path: &Path) -> String {
     let writable = registry.writable_formats().any(|format| format.has_extension(extension));
     let extension = if writable { extension } else { "png" };
     format!("{stem}-edited.{extension}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn changes_the_extension_for_another_format() {
+        assert_eq!(with_extension("photo-edited.png", "jpg"), "photo-edited.jpg");
+        assert_eq!(with_extension("photo", "tif"), "photo.tif");
+    }
 }

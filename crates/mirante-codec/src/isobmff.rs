@@ -226,6 +226,11 @@ pub fn is_heif(header: &[u8]) -> bool {
     file_type.has_any(&GENERIC_HEIF_BRANDS) && !file_type.has_any(&AVIF_BRANDS)
 }
 
+/// True for an AVIF image: an `avif` or `avis` brand.
+pub fn is_avif(header: &[u8]) -> bool {
+    FileType::read(header).is_some_and(|file_type| file_type.has_any(&AVIF_BRANDS))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,6 +258,9 @@ mod tests {
         assert!(!is_heif(&ftyp(b"crx ", &[b"crx ", b"isom", b"heic"])));
         assert!(!is_heif(&ftyp(b"isom", &[b"mp41"])));
         assert!(!is_heif(b"\0\0\0\x18ftyp"));
+        assert!(is_avif(&ftyp(b"avif", &[b"mif1", b"avif", b"miaf"])));
+        assert!(is_avif(&ftyp(b"mif1", &[b"mif1", b"avis"])));
+        assert!(!is_avif(&ftyp(b"heic", &[b"mif1", b"heic"])));
     }
 
     #[test]

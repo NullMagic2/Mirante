@@ -22,7 +22,7 @@ use mirante_color::{DisplayTransform, Profile};
 use mirante_edit::{Edits, Orientation};
 use std::{
     cell::{Cell, OnceCell, RefCell},
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
 };
@@ -510,7 +510,12 @@ impl Window {
 
     fn choose_export_path(self: &Rc<Self>) {
         let Some(path) = self.document.borrow().as_ref().map(|d| d.path.clone()) else { return };
-        let name = document::suggested_name(&plugins::registry(), &path);
+        let registry = plugins::registry();
+        let name = document::suggested_name(&registry, &path);
+        let suggested = Path::new(&name).extension().and_then(|e| e.to_str()).unwrap_or("png");
+        // The format menu and the file name's extension follow each other.
+        let chosen_extension = Rc::new(RefCell::new(suggested.to_owned()));
+        let tracked = chosen_extension.clone();
         let weak = Rc::downgrade(self);
         dialogs::choose_file(
             &self.window,
@@ -522,9 +527,36 @@ impl Window {
                 if let Some(folder) = path.parent() {
                     let _ = dialog.set_current_folder(folder);
                 }
+                let mut menu = Vec::new();
+                for format in registry.writable_formats() {
+                    let patterns: Vec<String> =
+                        format.extensions.iter().map(|e| format!("*.{e}")).collect();
+                    let filter = dialogs::filter(format.name, &patterns, format.mime_types);
+                    dialog.add_filter(filter.clone());
+                    if format.has_extension(suggested) {
+                        dialog.set_filter(&filter);
+                    }
+                    menu.push((filter, format.extensions[0]));
+                }
                 dialog.set_current_name(&name);
+                dialog.connect_notify_local(Some("filter"), move |dialog, _| {
+                    let selected = dialog.filter();
+                    let Some(&(_, extension)) =
+                        menu.iter().find(|(f, _)| Some(f) == selected.as_ref())
+                    else {
+                        return;
+                    };
+                    tracked.replace(extension.to_owned());
+                    if let Some(current) = dialog.current_name() {
+                        dialog.set_current_name(&document::with_extension(&current, extension));
+                    }
+                });
             },
-            move |path| {
+            move |mut path| {
+                // A name typed without a known extension gets the chosen format's.
+                if !plugins::registry().can_write(&path) {
+                    path.set_extension(chosen_extension.borrow().as_str());
+                }
                 if let Some(this) = weak.upgrade() {
                     this.export(path);
                 }

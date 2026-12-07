@@ -16,7 +16,9 @@ mod testing;
 mod transform;
 mod ycbcr;
 
-pub use decode::decode;
+pub use decode::{ItemCodec, decode, decode_with};
+pub use planes::{ChromaFormat, Plane, Planes};
+pub use properties::Nclx;
 
 use mirante_core::{DecodeError, Decoder, FormatInfo, Image, Magic, PluginRegistry};
 

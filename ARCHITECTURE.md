@@ -8,8 +8,8 @@ Architecture: STYLE_GUIDE.md owns coding rules; this file owns structure.
 # Mirante architecture
 
 Mirante is a GTK 3 image viewer for Ubuntu, Debian and Linux Mint, written in
-Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC, camera RAW, SVG and
-CorelDRAW files, crops and colour-corrects them non-destructively, and manages
+Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC, AVIF, camera RAW, SVG
+and CorelDRAW files, crops and colour-corrects them non-destructively, and manages
 colour with ICC profiles end to end. Apart from `gtk`, every line (codecs,
 compression, colour, vector drawing and font reading) is ours.
 
@@ -32,7 +32,7 @@ crates/
   mirante-app     the `mirante` binary: GTK window, settings, i18n, theme, rendering
 plugins/
   bmp png jpeg tiff psd heic raw   one crate per format: a library (`register`) and
-  svg cdr                          a `mirante-plugin-<id>` executable
+  svg cdr avif                     a `mirante-plugin-<id>` executable
   raw/makers/<maker>               canon fuji nikon olympus panasonic pentax sony:
                                    one library per camera maker, each `decode → NativeRaw`
 packaging/        .desktop template, icon, polkit policy, Debian control and scripts
@@ -43,7 +43,7 @@ Dependencies point one way: `core` ← `codec` ← plugins; `core` ← `color`, 
 `plugin`; everything ← `app`. The app links only the PNG library (for its flag
 icons); every format reaches it through a plugin process. A plugin may use another plugin's public functions (RAW and
 HEIC call `mirante_format_jpeg`; TIFF calls it for JPEG compression; SVG calls PNG
-and JPEG for embedded images). SVG and CorelDRAW draw with `mirante-vector`.
+and JPEG for embedded images; AVIF runs inside HEIC's HEIF pipeline). SVG and CorelDRAW draw with `mirante-vector`.
 
 ## Plugins
 
@@ -94,6 +94,7 @@ EXIF/TIFF orientation with `Image::oriented`. Encoders receive sRGB in 0..1.
 | TIFF | strips/tiles, LZW, Deflate, PackBits, JPEG, predictors, float | 16-bit Deflate | BigTIFF unsupported |
 | PSD | merged composite, 8/16/32-bit, RGB/grey/CMYK/indexed | — | layers not composited |
 | HEIC | HEIF container (grid, alpha, irot/imir/clap, ICC/nclx) with our HEVC intra decoder; JPEG items | — | Main/Main 10/Main Still Picture, 4:0:0–4:4:4, up to 12-bit |
+| AVIF | HEIF container shared with HEIC, with our AV1 decoder for `av01` items | — | still images (key/intra frames), 8–12-bit, 4:0:0–4:4:4 |
 | RAW | DNG: full pipeline; others: largest embedded JPEG preview | — | see below |
 | SVG | SVG 1.1 and .svgz: shapes, paths, CSS, gradients, patterns, clipping, masks, markers, text, filters, embedded images | — | see Vector |
 | CorelDRAW | CDR 6 to 2017+, RIFF and ZIP packages: first page | — | see Vector |
@@ -174,6 +175,32 @@ tile seams. A whole photo then matches an independent reference within
 
 Range-extension tools that no local encoder produces are implemented but not
 reference-checked.
+
+### AVIF
+
+AVIF is HEIF with AV1-coded items, so the AVIF plugin passes an `ItemCodec`
+for `av01` items (configured by `av1C`) to `mirante_format_heic::decode_with`.
+The HEIF side then handles grids, alpha, colour and geometry exactly as for
+HEIC. Without a `colr` box, the colour description in the AV1 sequence header
+is used.
+
+`plugins/avif/src/av1/` is our AV1 decoder for still images, ported from dav1d
+(BSD-2-Clause). It decodes key and intra-only frames:
+- `obu.rs` and `bits.rs` parse the headers, `msac.rs` is the symbol decoder,
+  and `cdf_tables.rs` holds dav1d's default probabilities (generated).
+- `block.rs` parses partitions and blocks and reconstructs each one:
+  `predict.rs` (intra, filter intra, CfL), `palette.rs`, `intrabc.rs` (block
+  copy), `residual.rs` with `scan.rs` and `quant.rs`, and `transform.rs`.
+- `frame.rs` decodes every tile, then runs `deblock.rs`, `cdef.rs` and
+  `restoration.rs` over the whole frame.
+
+Super-resolution, film grain and frames split over several tile groups are
+not supported (none of them appear in AVIF stills from common encoders).
+
+Output is bit-exact with libdav1d on streams from libaom, rav1e and SVT-AV1:
+8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:4 and monochrome; lossless; quantizer
+matrices; delta q; segmentation; tiles; 128x128 superblocks; screen content
+(palettes and block copy). A 4K image takes about 0.5 s.
 
 ### Vector
 
@@ -262,7 +289,10 @@ Editing is non-destructive for every format; no image file is ever written over.
   closing, and they come back when the file is opened again.
 - *Revert to Original* removes them.
 - *Export…* writes a new file with the edits applied. Its default name is
-  `<name>-edited.<ext>`, and exporting over the original is refused.
+  `<name>-edited.<ext>`, and exporting over the original is refused. The
+  dialog offers one filter per writable format (PNG, JPEG, TIFF); choosing a
+  filter changes the name's extension, and a name without a writable
+  extension gets the chosen one.
 
 ## Application
 
@@ -354,6 +384,7 @@ To run from the source tree after `./build.sh`:
 | DNG, RAW previews, HEIF container | Done, synthetic tests |
 | Native maker RAW decoders | Done; bit-exact with LibRaw on 17 CC0 samples |
 | HEVC intra decoder (HEIC) | Done; bit-exact against ffmpeg/libde265 |
+| AV1 intra decoder (AVIF) | Done; bit-exact against libdav1d on libaom, rav1e and SVT-AV1 streams |
 | SVG | Done; compared with librsvg on 310 system files |
 | CorelDRAW | First page drawn; checked against CorelDRAW's previews, effects missing |
 | Window, crop, adjust, zoom, language, Yaru | Done; smoke-tested under Xvfb, needs hands-on use |
