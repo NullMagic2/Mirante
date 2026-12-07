@@ -5,8 +5,9 @@
 # Architecture: The binaries need only glibc 2.34, so one build serves every
 # distribution in packaging/debian/targets; each gets its own .deb with that
 # system's package names. Needs rustup's stable toolchain, libgtk-3-dev and
-# dpkg-deb. Outputs dist/mirante_<version>+<distro>_<arch>.deb, one
-# dist/plugins/<id>.mirante-plugin bundle per format, and target/plugins.
+# dpkg-deb. Outputs dist/mirante_<version>+<distro>_<arch>.deb, their checksums
+# in dist/SHA256SUMS, one dist/plugins/<id>.mirante-plugin bundle per format,
+# and target/plugins.
 set -eu
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
@@ -63,3 +64,4 @@ grep -v '^#' packaging/debian/targets | while IFS='|' read -r distro depends; do
         packaging/debian/control.in > "$ROOT/DEBIAN/control"
     dpkg-deb --root-owner-group --build "$ROOT" "dist/mirante_${VERSION}+${distro}_${ARCH}.deb"
 done
+(cd dist && sha256sum mirante_*.deb > SHA256SUMS)
