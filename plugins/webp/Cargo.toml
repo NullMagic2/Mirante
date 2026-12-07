@@ -1,0 +1,25 @@
+# Module: mirante.format.webp.manifest
+# Purpose: Registers the WebP format plugin.
+# Created: 2026-12-07
+# Architecture: Our own VP8 and VP8L decoders, ported from libwebp; see
+# ARCHITECTURE.md, Format plugins.
+
+[package]
+name = "mirante-format-webp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+mirante-plugin.workspace = true
+mirante-core.workspace = true
+mirante-codec.workspace = true
+
+[[bin]]
+name = "mirante-plugin-webp"
+path = "src/main.rs"

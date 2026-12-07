@@ -546,6 +546,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mirante-format-webp"
+version = "0.1.7"
+dependencies = [
+ "mirante-codec",
+ "mirante-core",
+ "mirante-plugin",
+]
+
+[[package]]
 name = "mirante-plugin"
 version = "0.1.7"
 dependencies = [

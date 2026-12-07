@@ -31,6 +31,7 @@ members = [
     "plugins/svg",
     "plugins/cdr",
     "plugins/avif",
+    "plugins/webp",
 ]
 
 [workspace.package]
@@ -65,6 +66,7 @@ mirante-format-psd = { path = "plugins/psd" }
 mirante-format-svg = { path = "plugins/svg" }
 mirante-format-cdr = { path = "plugins/cdr" }
 mirante-format-avif = { path = "plugins/avif" }
+mirante-format-webp = { path = "plugins/webp" }
 gtk = "=0.18.2"
 
 [workspace.lints.rust]

@@ -11,7 +11,7 @@
 set -eu
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-FORMATS="avif bmp cdr heic jpeg png psd raw svg tiff"
+FORMATS="avif bmp cdr heic jpeg png psd raw svg tiff webp"
 
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings

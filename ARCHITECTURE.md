@@ -8,7 +8,7 @@ Architecture: STYLE_GUIDE.md owns coding rules; this file owns structure.
 # Mirante architecture
 
 Mirante is a GTK 3 image viewer for Ubuntu, Debian and Linux Mint, written in
-Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC, AVIF, camera RAW, SVG
+Rust 2024. It opens BMP, PNG, JPEG, TIFF, PSD, HEIC, AVIF, WebP, camera RAW, SVG
 and CorelDRAW files, crops and colour-corrects them non-destructively, and manages
 colour with ICC profiles end to end. Apart from `gtk`, every line (codecs,
 compression, colour, vector drawing and font reading) is ours.
@@ -32,7 +32,7 @@ crates/
   mirante-app     the `mirante` binary: GTK window, settings, i18n, theme, rendering
 plugins/
   bmp png jpeg tiff psd heic raw   one crate per format: a library (`register`) and
-  svg cdr avif                     a `mirante-plugin-<id>` executable
+  svg cdr avif webp                a `mirante-plugin-<id>` executable
   raw/makers/<maker>               canon fuji nikon olympus panasonic pentax sony:
                                    one library per camera maker, each `decode → NativeRaw`
 packaging/        .desktop template, icon, polkit policy, Debian control and scripts
@@ -95,6 +95,7 @@ EXIF/TIFF orientation with `Image::oriented`. Encoders receive sRGB in 0..1.
 | PSD | merged composite, 8/16/32-bit, RGB/grey/CMYK/indexed | — | layers not composited |
 | HEIC | HEIF container (grid, alpha, irot/imir/clap, ICC/nclx) with our HEVC intra decoder; JPEG items | — | Main/Main 10/Main Still Picture, 4:0:0–4:4:4, up to 12-bit |
 | AVIF | HEIF container shared with HEIC, with our AV1 decoder for `av01` items | — | still images (key/intra frames), 8–12-bit, 4:0:0–4:4:4 |
+| WebP | lossy (VP8) and lossless (VP8L), ALPH alpha, ICC, EXIF orientation | — | animations show their first frame |
 | RAW | DNG: full pipeline; others: largest embedded JPEG preview | — | see below |
 | SVG | SVG 1.1 and .svgz: shapes, paths, CSS, gradients, patterns, clipping, masks, markers, text, filters, embedded images | — | see Vector |
 | CorelDRAW | CDR 6 to 2017+, RIFF and ZIP packages: first page | — | see Vector |
@@ -201,6 +202,31 @@ Output is bit-exact with libdav1d on streams from libaom, rav1e and SVT-AV1:
 8, 10 and 12 bits; 4:2:0, 4:2:2, 4:4:4 and monochrome; lossless; quantizer
 matrices; delta q; segmentation; tiles; 128x128 superblocks; screen content
 (palettes and block copy). A 4K image takes about 0.5 s.
+
+### WebP
+
+`plugins/webp` decodes WebP with our own code, ported from libwebp
+(BSD-3-Clause):
+- `container.rs` walks the RIFF chunks (`VP8 `, `VP8L`, `VP8X`, `ALPH`,
+  `ICCP`, `EXIF`, `ANMF`). An animation shows its first frame on a
+  transparent canvas, as libwebp's animation decoder starts.
+- `vp8/` decodes lossy keyframes: `bool_decoder.rs`, the default
+  probabilities in `tables.rs` (generated), `predict.rs` (intra prediction and
+  inverse transforms) and `filter.rs` (simple and normal loop filters, run
+  over the finished frame).
+- `yuv.rs` converts to RGB with libwebp's default "fancy" chroma upsampling
+  and fixed-point BT.601 maths, so colours match libwebp exactly.
+- `lossless/` decodes VP8L: Huffman codes, LZ77 with the colour cache, and
+  the predictor, cross-colour, subtract-green and colour-indexing transforms.
+- `alpha.rs` decodes the ALPH plane of lossy images (raw or VP8L-coded,
+  with its spatial filters).
+
+Output is bit-exact with libwebp on 3317 files from its encoder (through
+Pillow, ffmpeg and its own API): every quality and method, segments, simple
+and normal loop filters, 1 to 8 token partitions, lossless images with
+palettes of every size, all alpha filters, odd sizes down to 1x1, and
+animations. Alpha dithering, an optional libwebp output setting, is not done. A
+12 MP lossy photo decodes in about 0.4 s.
 
 ### Vector
 
@@ -385,6 +411,7 @@ To run from the source tree after `./build.sh`:
 | Native maker RAW decoders | Done; bit-exact with LibRaw on 17 CC0 samples |
 | HEVC intra decoder (HEIC) | Done; bit-exact against ffmpeg/libde265 |
 | AV1 intra decoder (AVIF) | Done; bit-exact against libdav1d on libaom, rav1e and SVT-AV1 streams |
+| WebP (VP8, VP8L, alpha) | Done; bit-exact against libwebp |
 | SVG | Done; compared with librsvg on 310 system files |
 | CorelDRAW | First page drawn; checked against CorelDRAW's previews, effects missing |
 | Window, crop, adjust, zoom, language, Yaru | Done; smoke-tested under Xvfb, needs hands-on use |
