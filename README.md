@@ -36,7 +36,8 @@ Download the package for your system from the
 
 | System | Package |
 |---|---|
-| Ubuntu 24.04 or newer | `mirante_<version>+ubuntu24.04_amd64.deb` |
+| Ubuntu 26.04 or newer | `mirante_<version>+ubuntu26.04_amd64.deb` |
+| Ubuntu 24.04 | `mirante_<version>+ubuntu24.04_amd64.deb` |
 | Ubuntu 22.04 | `mirante_<version>+ubuntu22.04_amd64.deb` |
 | Linux Mint 22 | `mirante_<version>+mint22_amd64.deb` |
 | Linux Mint 21 | `mirante_<version>+mint21_amd64.deb` |
@@ -46,7 +47,7 @@ Download the package for your system from the
 Then install it from the folder you saved it in, for example:
 
 ```bash
-sudo apt install ./mirante_*+ubuntu24.04_amd64.deb
+sudo apt install ./mirante_*+ubuntu26.04_amd64.deb
 ```
 
 Installing makes Mirante your default image viewer; removing it gives that role

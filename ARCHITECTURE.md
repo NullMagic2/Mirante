@@ -348,8 +348,8 @@ Editing is non-destructive for every format; no image file is ever written over.
 
 ## Distribution
 
-Targets: Ubuntu 22.04 and 24.04+, Linux Mint 21 and 22, Debian 12 and 13 (LMDE 6
-and 7), all of which ship GTK 3.24 and Yaru. The binaries need glibc 2.34; the
+Targets: Ubuntu 22.04, 24.04 and 26.04+, Linux Mint 21 and 22, Debian 12 and 13
+(LMDE 6 and 7), all of which ship GTK 3.24 and Yaru. The binaries need glibc 2.34; the
 newer `pidfd_*` functions Rust's standard library uses are weak references,
 so a build on a newer system still runs there.
 
